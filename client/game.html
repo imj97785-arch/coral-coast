@@ -22,6 +22,9 @@ button.on{background:#e98a6b}
 #shop{position:fixed;left:50%;bottom:20px}
 #panel{position:fixed;inset:8px 15%;z-index:6;background:#0b2233f2;color:#fff;border-radius:14px;padding:10px;overflow:auto}
 #panel[hidden]{display:none}#panel button{width:auto;height:36px;border-radius:8px;margin-left:6px}
+#stars{position:fixed;left:12px;top:80px;color:#ffd23f;font-weight:700;text-shadow:0 1px 4px #000}
+#job{position:fixed;left:50%;bottom:100px}
+#buttons{flex-wrap:wrap;justify-content:flex-end;max-width:240px}
 </style>
 </head>
 <body>
@@ -32,9 +35,12 @@ button.on{background:#e98a6b}
 </div></div>
 <div id="info"></div><div id="money"></div><button id="shop" hidden>Do‘kon</button>
 <div id="panel" hidden><div id="list"></div><button id="exit">Yopish</button></div>
+<div id="stars"></div><button id="job" hidden>Topshiriq</button>
 <div id="stick"><div id="knob"></div></div>
 <div id="buttons">
   <button id="car" hidden>Minish</button>
+  <button id="punch">Urish</button>
+  <button id="kick">Tepish</button>
   <button id="crouch">O‘tirish</button>
   <button id="run">Yugurish</button>
   <button id="jump">Sakrash</button>
@@ -482,19 +488,33 @@ function updateTraffic(T) {
 const shirts = ['#d96c4f', '#3d8d7a', '#e8c547', '#8a5fa8', '#efefef', '#44607f'];
 const skins = ['#e0ac86', '#b97a56', '#8d5a3c', '#f0c3a0'];
 const blocks = [-80, -40, 0, 40, 80];
-const walkers = Array.from({ length: 18 }, (_, i) => ({
+const walkers = Array.from({ length: 32 }, (_, i) => ({
   ...human(shirts[i % 6], ['#2b3242', '#6b6250', '#1f1f23'][i % 3], skins[i % 4], ['#1a100a', '#5a3a1e', '#c9a25a'][i % 3]),
   b: (i * 7 + 12) % 25, speed: 1.3 + (i % 4) * .25, start: i * 23, down: 0
 }));
-function fall(i, next) {
+const sparks = [], sparkGeo = ball(.07);
+function fall(i, next, dx, dz) {
   const w = walkers[i];
-  w.down = performance.now() + 10000; w.next = next;
+  if (w.down) return;
+  w.t0 = performance.now(); w.down = w.t0 + 10000; w.next = next;
+  const r = w.root.rotation.y;
+  w.dir = [dx ?? -Math.sin(r), dz ?? -Math.cos(r)];
+  w.from = w.root.position.clone();
+  for (let k = 0; k < 8; k++) {
+    const m = shape(sparkGeo, '#a3121a', w.from.x, 1.3, w.from.z);
+    sparks.push({ m, life: .7, v: new THREE.Vector3(Math.random() * 4 - 2, Math.random() * 3, Math.random() * 4 - 2) });
+  }
   beep(110, .25);
 }
 function updateWalkers(T) {
   walkers.forEach((w, i) => {
     if (w.down) {
-      w.root.rotation.x = -Math.PI / 2; w.root.position.y = .4;
+      const k = Math.min(1, (performance.now() - w.t0) / 1100), e = 1 - (1 - k) ** 2;
+      const x = w.from.x + w.dir[0] * 4 * e, z = w.from.z + w.dir[1] * 4 * e;
+      if (!hits(x, z, 0, .5)) { w.root.position.x = x; w.root.position.z = z; }
+      w.root.position.y = .4 * e + Math.sin(k * Math.PI) * 1.2;
+      w.root.rotation.x = -Math.PI * 2.5 * e;
+      w.limbs.forEach((l, n) => { l.rotation.x = (n % 2 ? 1 : -1) * (1.2 - k); });
       if (performance.now() < w.down) return;
       Object.assign(w, w.next, { down: 0 });
       w.root.rotation.x = 0;
@@ -507,11 +527,14 @@ function updateWalkers(T) {
     w.root.rotation.order = 'YXZ';
     w.root.rotation.y = Math.PI / 2 - side * Math.PI / 2;
     const sw = pause ? 0 : Math.sin(T * w.speed * 3.6) * .5;
+    w.root.visible = w.root.position.distanceTo(hero.position) < 90;
     [sw, -sw, -sw, pause ? -1.3 + Math.sin(T * 2) * .1 : sw].forEach((v, k) => { w.limbs[k].rotation.x = v; });
     bend(w.limbs);
     if (driving !== null && Math.abs(speed) > 3 && w.root.position.distanceTo(cars[driving].g.position) < 2.3) {
       const next = { b: Math.floor(Math.random() * 25), start: Math.random() * 112 };
-      fall(i, next);
+      const r = cars[driving].g.rotation.y, dir = Math.sign(speed);
+      fall(i, next, Math.sin(r) * dir, Math.cos(r) * dir);
+      crime();
       socket?.emit('hit', i, next);
     }
   });
@@ -586,8 +609,11 @@ function updateWorld(T) {
 // Do‘kon va inventar
 const items = { water: ['Suv', 5], burger: ['Burger', 12], energy: ['Energetik (tez yugurish)', 20] };
 let wallet = null;
-box(4, 3, 3, '#c2452d', 0, 1.5, 0); box(5, .3, 4, '#ffd27a', 0, 3.2, 0);
-solids.push({ x: 0, z: 0, w: 4, d: 3, h: 3 });
+box(8, .1, 6, '#e8d9b5', 0, .14, 0); box(3, 1, .8, '#8b5a2b', 0, .6, -1.8);
+for (const [x, z, w, d] of [[0, -3, 8, .3], [-4, 0, .3, 6], [4, 0, .3, 6]]) {
+  box(w, 2.6, d, '#c2452d', x, 1.3, z); solids.push({ x, z, w, d, h: 2.6 });
+}
+const sign = label('DO‘KON'); sign.position.set(0, 3.6, -3); sign.scale.set(6, 1.5, 1); scene.add(sign);
 function renderShop() {
   $('money').textContent = wallet ? `$${wallet.money}` : '';
   $('list').replaceChildren(...Object.entries(items).map(([key, [name, price]]) => {
@@ -606,8 +632,8 @@ function renderShop() {
 }
 socket?.on('wallet', w => { wallet = w; renderShop(); });
 $('shop').onclick = () => {
-  if (!socket) $('hint').textContent = 'Do‘kon uchun xonaga kiring';
-  else { $('panel').hidden = false; renderShop(); }
+  $('panel').hidden = false; renderShop();
+  if (!socket) $('list').textContent = 'Xarid uchun bosh sahifadan kiring va xonada “O‘ynash” ni bosing.';
 };
 $('exit').onclick = () => { $('panel').hidden = true; };
 
@@ -670,7 +696,7 @@ $('big').onpointerup = e => {
 function updateExtras() {
   const T = (Date.now() + skew) / 1000;
   updateWorld(T);
-  $('shop').hidden = driving !== null || Math.hypot(hero.position.x, hero.position.z) > 6;
+  $('shop').hidden = driving !== null || Math.abs(hero.position.x) > 3.8 || Math.abs(hero.position.z) > 3;
   updateTraffic(T); updateWalkers(T);
   if (goal && Math.hypot(goal.x - hero.position.x, goal.z - hero.position.z) < 7) goal = null;
   drawMap(mini, hero.position.x, hero.position.z, 1.6, yaw);
@@ -678,6 +704,116 @@ function updateExtras() {
   let dist = 0;
   if (goal) route().reduce((a, b) => (dist += Math.hypot(b.x - a.x, b.z - a.z), b));
   $('dist').textContent = goal ? `${Math.round(dist)} m` : '';
+}
+
+// Urish va tepish
+let attack = null, wanted = 0, calm = 0;
+function crime() { wanted = Math.min(5, wanted + 1); calm = 0; }
+function strike(type) {
+  if (driving !== null || attack) return;
+  attack = { type, t: .35 };
+  const r = hero.rotation.y, reach = type === 'kick' ? 2.1 : 1.7;
+  walkers.some((w, i) => {
+    const dx = w.root.position.x - hero.position.x, dz = w.root.position.z - hero.position.z;
+    const d = Math.hypot(dx, dz);
+    if (w.down || d > reach || dx * Math.sin(r) + dz * Math.cos(r) < 0) return false;
+    const next = { b: Math.floor(Math.random() * 25), start: Math.random() * 112 };
+    fall(i, next, dx / d, dz / d); crime(); socket?.emit('hit', i, next);
+    return true;
+  });
+}
+$('punch').onpointerdown = () => strike('punch');
+$('kick').onpointerdown = () => strike('kick');
+// Politsiya
+const cops = [0, 1].map(() => human('#14306b', '#0d1a33', '#c98e6a', '#0d0d0d'));
+// Sharlar
+const balloons = Array.from({ length: 20 }, (_, i) => {
+  const x = blocks[i % 5] + 13, z = blocks[Math.floor(i / 5)] + (i % 2 ? 5 : -5);
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  shape(ball(.5), ['#ff4d6d', '#ffd23f', '#3ec1d3', '#9b5de5'][i % 4], 0, 2.4, 0, g).scale.y = 1.25;
+  box(.03, 1.6, .03, '#ffffff', 0, 1, 0, g);
+  return { g, back: 0 };
+});
+function popped(i) { balloons[i].back = Date.now() + 60000; beep(700, .12, .3); }
+socket?.on('popped', popped);
+// Hayvonlar
+const pets = Array.from({ length: 12 }, (_, i) => {
+  const g = new THREE.Group(); scene.add(g);
+  const c = ['#8a5a32', '#d8d2c4', '#3a3a3d', '#c97b2d'][i % 4];
+  shape(capsule(.25, .6), c, 0, .65, 0, g).rotation.x = Math.PI / 2;
+  shape(ball(.24), c, 0, .95, .65, g);
+  for (const x of [-.09, .09]) shape(ball(.08), c, x, 1.18, .63, g);
+  const legs = [[-.16, .35], [.16, .35], [-.16, -.35], [.16, -.35]].map(([x, z]) => box(.1, .5, .1, c, x, .25, z, g));
+  return { g, legs, x: blocks[i % 5], z: blocks[(i * 2) % 5], size: i % 3 ? .7 : 1.2 };
+});
+// Yetkazib berish topshirig'i
+let job = null;
+const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 14, 16, 1, true),
+  new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: .35, side: THREE.DoubleSide }));
+scene.add(beacon);
+$('job').onclick = () => {
+  if (!socket) return $('hint').textContent = 'Topshiriq uchun xonaga kiring';
+  socket.emit('job:start', res => {
+    if (res.error) return $('hint').textContent = res.error;
+    job = { x: res.x, z: res.z, end: Date.now() + 120000, sent: 0 };
+    goal = snap(res.x, res.z);
+  });
+};
+function updateGame(dt, T) {
+  const p = hero.position;
+  if (attack) {
+    if (attack.type === 'punch') armR.rotation.x = -1.6; else legR.rotation.x = -1.5;
+    bend(me.limbs);
+    if ((attack.t -= dt) <= 0) attack = null;
+  }
+  $('punch').hidden = $('kick').hidden = driving !== null;
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const k = sparks[i];
+    k.v.y -= 12 * dt; k.m.position.addScaledVector(k.v, dt);
+    if ((k.life -= dt) <= 0 || k.m.position.y < .1) { scene.remove(k.m); sparks.splice(i, 1); }
+  }
+  if (wanted && (calm += dt) > 20) { wanted--; calm = 0; }
+  cops.forEach((c, i) => {
+    const show = i < wanted;
+    if (show && !c.root.visible) c.root.position.set(p.x + (i ? 30 : -30), 0, p.z);
+    c.root.visible = show;
+    if (!show) return;
+    const dx = p.x - c.root.position.x, dz = p.z - c.root.position.z, d = Math.hypot(dx, dz) || 1;
+    const x = c.root.position.x + dx / d * 6.5 * dt, z = c.root.position.z + dz / d * 6.5 * dt;
+    if (!hits(x, c.root.position.z, 0, .4)) c.root.position.x = x;
+    if (!hits(c.root.position.x, z, 0, .4)) c.root.position.z = z;
+    c.root.rotation.y = Math.atan2(dx, dz);
+    const sw = Math.sin(T * 12) * .8;
+    [sw, -sw, -sw, sw].forEach((v, n) => { c.limbs[n].rotation.x = v; }); bend(c.limbs);
+    if (d < 1.3 && driving === null) {
+      wanted = 0; p.set(0, 0, 6); $('hint').textContent = 'Politsiya sizni ushladi';
+    }
+  });
+  balloons.forEach((b, i) => {
+    b.g.visible = Date.now() > b.back;
+    b.g.rotation.z = Math.sin(T * 1.5 + i) * .08;
+    if (b.g.visible && driving === null && p.distanceTo(b.g.position) < 1.4) {
+      popped(i); socket?.emit('pop', i);
+    }
+  });
+  pets.forEach((a, i) => {
+    const q = T * .12 + i * 2;
+    a.g.position.set(a.x + Math.cos(q) * 11, .1, a.z + Math.sin(q) * 11);
+    a.g.rotation.y = -q; a.g.scale.setScalar(a.size);
+    a.legs.forEach((l, n) => { l.rotation.x = Math.sin(T * 7 + (n % 3 ? Math.PI : 0)) * .5; });
+  });
+  $('job').hidden = !!job || driving !== null || Math.hypot(p.x, p.z - 10) > 4;
+  beacon.position.set(job ? job.x : 0, 7, job ? job.z : 10);
+  if (job) {
+    if (Date.now() > job.end) { job = goal = null; $('hint').textContent = 'Vaqt tugadi'; }
+    else if (Math.hypot(p.x - job.x, p.z - job.z) < 5 && Date.now() - job.sent > 2000) {
+      job.sent = Date.now();
+      socket.emit('job:done', res => {
+        if (!res.error) { job = goal = null; $('hint').textContent = 'Topshiriq bajarildi: +$50'; }
+      });
+    }
+  }
+  $('stars').textContent = '★'.repeat(wanted) + (job ? ` Yetkazing: ${Math.ceil((job.end - Date.now()) / 1000)} s` : '');
 }
 
 const clock = new THREE.Clock(), target = new THREE.Vector3();
@@ -719,6 +855,7 @@ renderer.setAnimationLoop(() => {
   updateOthers(dt);
   updateCars(dt, ix, iy);
   updateExtras();
+  updateGame(dt, (Date.now() + skew) / 1000);
   sendTime += dt;
   if (socket?.connected && sendTime >= 0.1) {
     sendTime = 0;
