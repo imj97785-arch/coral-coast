@@ -1,5 +1,14 @@
 const crypto = require('crypto');
 const { allow } = require('./security');
+const db = require('./database');
+db.exec(`CREATE TABLE IF NOT EXISTS inventory(user_id INTEGER, item TEXT, qty INTEGER NOT NULL,
+    PRIMARY KEY(user_id, item));
+  CREATE TABLE IF NOT EXISTS purchases(user_id INTEGER, item TEXT, price INTEGER, at INTEGER);`);
+const PRICES = { water: 5, burger: 12, energy: 20 };
+const wallet = id => ({
+  money: db.prepare('SELECT money FROM users WHERE id=?').get(id).money,
+  inv: Object.fromEntries(db.prepare('SELECT item, qty FROM inventory WHERE user_id=?').all(id).map(r => [r.item, r.qty]))
+});
 const rooms = new Map(); // code -> { code, hostId, players: Map<userId, player> }
 const MAX = 4, GRACE = 30000;
 
@@ -42,6 +51,8 @@ module.exports = function attachRooms(io) {
     passHost(r);
     update(r);
     socket.emit('cars', r.cars);
+    socket.emit('clock', Date.now());
+    socket.emit('wallet', wallet(id));
   }
 
   io.on('connection', socket => {
@@ -83,7 +94,7 @@ module.exports = function attachRooms(io) {
       const v = [s.x, s.y, s.z, s.r].map(Number);
       if (!v.every(Number.isFinite)) return;
       const [x, y, z, rot] = v;
-      if (Math.abs(x) > 98 || Math.abs(z) > 98 || y < 0 || y > 4) return;
+      if (Math.abs(x) > 138 || Math.abs(z) > 138 || y < 0 || y > 4) return;
       // reject teleporting
       if (p.s && Math.hypot(x - p.s.x, z - p.s.z) > 14 * (now - p.t) / 1000 + 3) return;
       p.t = now;
@@ -109,7 +120,7 @@ module.exports = function attachRooms(io) {
       const m = mine(), c = m?.r.cars.find(k => k.driver === id), now = Date.now();
       if (!c || !s || now - c.t < 60) return;
       const x = Number(s.x), z = Number(s.z), rot = Number(s.r);
-      if (![x, z, rot].every(Number.isFinite) || Math.abs(x) > 98 || Math.abs(z) > 98) return;
+      if (![x, z, rot].every(Number.isFinite) || Math.abs(x) > 138 || Math.abs(z) > 138) return;
       if (Math.hypot(x - c.x, z - c.z) > 20 * (now - c.t) / 1000 + 3) return;
       Object.assign(c, { x, z, r: rot, t: now });
       socket.to(m.r.code).volatile.emit('car:move', m.r.cars.indexOf(c), { x, z, r: rot });
@@ -120,6 +131,35 @@ module.exports = function attachRooms(io) {
       m.p.s = { x: c.x, y: 0, z: c.z, r: c.r, a: 0, c: false };
       m.p.t = Date.now();
       release(m.r, id);
+    });
+    socket.on('hit', (i, next) => {
+      const m = mine(), car = m?.r.cars.find(k => k.driver === id);
+      const b = Number(next?.b), start = Number(next?.start);
+      if (!car || !Number.isInteger(i) || i < 0 || i >= 18 || !Number.isInteger(b) || b < 0 || b >= 25
+        || !Number.isFinite(start) || !allow('hit:' + id, 10, 10000)) return;
+      socket.to(m.r.code).emit('down', i, { b, start });
+    });
+    socket.on('shop:buy', (item, ack) => {
+      ack = reply(ack);
+      const m = mine();
+      if (!m || !Object.hasOwn(PRICES, item)) return ack({ error: 'Mahsulot topilmadi' });
+      if (!m.p.s || Math.hypot(m.p.s.x, m.p.s.z) > 8) return ack({ error: 'Do‘konga yaqinlashing' });
+      if (!allow('buy:' + id, 10, 10000)) return ack({ error: 'Sekinroq' });
+      const price = PRICES[item];
+      const paid = db.prepare('UPDATE users SET money=money-? WHERE id=? AND money>=?').run(price, id, price);
+      if (!paid.changes) return ack({ error: 'Pul yetarli emas' });
+      db.prepare(`INSERT INTO inventory VALUES(?,?,1)
+        ON CONFLICT(user_id,item) DO UPDATE SET qty=qty+1`).run(id, item);
+      db.prepare('INSERT INTO purchases VALUES(?,?,?,?)').run(id, item, price, Date.now());
+      socket.emit('wallet', wallet(id));
+      ack({});
+    });
+    socket.on('item:use', (item, ack) => {
+      ack = reply(ack);
+      const used = db.prepare('UPDATE inventory SET qty=qty-1 WHERE user_id=? AND item=? AND qty>0').run(id, String(item));
+      if (!used.changes) return ack({ error: 'Sizda yo‘q' });
+      socket.emit('wallet', wallet(id));
+      ack({});
     });
     socket.on('ping:check', ack => reply(ack)());
 
