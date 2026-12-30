@@ -76,4 +76,9 @@ $('share').onclick = () => busy($('share'), async () => {
     .catch(e => { if (e.name !== 'AbortError') throw e; });
 });
 
+const play = document.createElement('button');
+play.textContent = 'O‘ynash (3D)';
+play.onclick = () => { location.href = 'game.html?room=' + roomCode; };
+$('leave').before(play);
+
 if (getToken()) start();
