@@ -11,6 +11,13 @@ module.exports = function attachRooms(io) {
   const update = r => io.to(r.code).emit('room:update', view(r));
   const find = id => [...rooms.values()].find(r => r.players.has(id));
 
+  const newCars = () => [[-17, 4], [17, -4], [4, 17], [-4, -17], [23, 10]]
+    .map(([x, z]) => ({ x, z, r: 0, driver: null, t: 0 }));
+  const sendCars = r => io.to(r.code).emit('cars', r.cars);
+  function release(r, id) {
+    for (const c of r.cars) if (c.driver === id) c.driver = null;
+    sendCars(r);
+  }
   function passHost(r) {
     if (r.players.get(r.hostId)?.online) return;
     const next = [...r.players.values()].find(p => p.online);
@@ -22,6 +29,7 @@ module.exports = function attachRooms(io) {
     clearTimeout(p.timer);
     io.sockets.sockets.get(p.sid)?.leave(r.code);
     r.players.delete(id);
+    release(r, id);
     if (!r.players.size) return rooms.delete(r.code);
     passHost(r);
     update(r);
@@ -33,6 +41,7 @@ module.exports = function attachRooms(io) {
     socket.join(r.code);
     passHost(r);
     update(r);
+    socket.emit('cars', r.cars);
   }
 
   io.on('connection', socket => {
@@ -45,7 +54,7 @@ module.exports = function attachRooms(io) {
       const old = find(id); if (old) remove(old, id);
       let code;
       do code = String(crypto.randomInt(100000, 1000000)); while (rooms.has(code));
-      const r = { code, hostId: id, players: new Map() };
+      const r = { code, hostId: id, players: new Map(), cars: newCars() };
       rooms.set(code, r);
       enter(socket, r);
       ack({ room: view(r) });
@@ -81,6 +90,37 @@ module.exports = function attachRooms(io) {
       p.s = { x, y, z, r: rot, a: [0, 1, 2].includes(s.a) ? s.a : 0, c: !!s.c };
       socket.to(r.code).volatile.emit('move', id, p.s);
     });
+    const mine = () => {
+      const r = find(id), p = r?.players.get(id);
+      return p && p.sid === socket.id ? { r, p } : null;
+    };
+    socket.on('car:enter', (i, ack) => {
+      ack = reply(ack);
+      const m = mine(), c = m?.r.cars[Number(i)];
+      if (!c) return ack({ error: 'Mashina topilmadi' });
+      if (c.driver !== null) return ack({ error: 'Haydovchi o‘rni band' });
+      if (m.r.cars.some(k => k.driver === id)) return ack({ error: 'Siz mashinadasiz' });
+      if (!m.p.s || Math.hypot(m.p.s.x - c.x, m.p.s.z - c.z) > 6) return ack({ error: 'Uzoqdasiz' });
+      c.driver = id; c.t = Date.now();
+      sendCars(m.r);
+      ack({});
+    });
+    socket.on('car:move', s => {
+      const m = mine(), c = m?.r.cars.find(k => k.driver === id), now = Date.now();
+      if (!c || !s || now - c.t < 60) return;
+      const x = Number(s.x), z = Number(s.z), rot = Number(s.r);
+      if (![x, z, rot].every(Number.isFinite) || Math.abs(x) > 98 || Math.abs(z) > 98) return;
+      if (Math.hypot(x - c.x, z - c.z) > 20 * (now - c.t) / 1000 + 3) return;
+      Object.assign(c, { x, z, r: rot, t: now });
+      socket.to(m.r.code).volatile.emit('car:move', m.r.cars.indexOf(c), { x, z, r: rot });
+    });
+    socket.on('car:exit', () => {
+      const m = mine(), c = m?.r.cars.find(k => k.driver === id);
+      if (!c) return;
+      m.p.s = { x: c.x, y: 0, z: c.z, r: c.r, a: 0, c: false };
+      m.p.t = Date.now();
+      release(m.r, id);
+    });
     socket.on('ping:check', ack => reply(ack)());
 
     socket.on('disconnect', () => {
@@ -88,6 +128,7 @@ module.exports = function attachRooms(io) {
       const p = r?.players.get(id);
       if (!p || p.sid !== socket.id) return;
       p.online = false;
+      release(r, id);
       p.timer = setTimeout(() => remove(r, id), GRACE);
       passHost(r);
       update(r);
