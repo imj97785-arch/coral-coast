@@ -4,7 +4,14 @@ const db = require('./database');
 db.exec(`CREATE TABLE IF NOT EXISTS inventory(user_id INTEGER, item TEXT, qty INTEGER NOT NULL,
     PRIMARY KEY(user_id, item));
   CREATE TABLE IF NOT EXISTS purchases(user_id INTEGER, item TEXT, price INTEGER, at INTEGER);`);
-const PRICES = { water: 5, burger: 12, energy: 20, medkit: 25, ammo: 15, paint: 50, house: 300 };
+const PRICES = { water: 5, burger: 12, energy: 20, medkit: 25, ammo: 15, paint: 50, house: 300, smg: 120, shotgun: 150, rifle: 250 };
+const ONCE = ['house', 'smg', 'shotgun', 'rifle'];
+// [points, seconds, reward]
+const MISSIONS = [
+  [[[60, 40]], 120, 50], [[[-20, 60], [100, -60]], 180, 80],
+  [[[20, 60], [100, 60], [100, -60], [20, -60], [20, 20]], 150, 150], [[[20, 140], [0, 185]], 180, 70],
+  [[[-100, 20], [-142, 20]], 180, 70], [[[-20, -100], [-20, -150]], 180, 90],
+  [[[60, 20], [145, 20]], 180, 100], [[[100, 100], [-100, 100], [-100, -100], [100, -100]], 300, 250]];
 const wallet = id => ({
   money: db.prepare('SELECT money FROM users WHERE id=?').get(id).money,
   inv: Object.fromEntries(db.prepare('SELECT item, qty FROM inventory WHERE user_id=?').all(id).map(r => [r.item, r.qty]))
@@ -94,7 +101,7 @@ module.exports = function attachRooms(io) {
       const v = [s.x, s.y, s.z, s.r].map(Number);
       if (!v.every(Number.isFinite)) return;
       const [x, y, z, rot] = v;
-      if (Math.abs(x) > 138 || Math.abs(z) > 138 || y < 0 || y > 4) return;
+      if (Math.abs(x) > 218 || Math.abs(z) > 218 || y < 0 || y > 4) return;
       // reject teleporting
       if (p.s && Math.hypot(x - p.s.x, z - p.s.z) > 14 * (now - p.t) / 1000 + 3) return;
       p.t = now;
@@ -121,7 +128,7 @@ module.exports = function attachRooms(io) {
       const m = mine(), c = m?.r.cars.find(k => k.driver === id), now = Date.now();
       if (!c || !s || now - c.t < 60) return;
       const x = Number(s.x), z = Number(s.z), rot = Number(s.r);
-      if (![x, z, rot].every(Number.isFinite) || Math.abs(x) > 138 || Math.abs(z) > 138) return;
+      if (![x, z, rot].every(Number.isFinite) || Math.abs(x) > 218 || Math.abs(z) > 218) return;
       if (Math.hypot(x - c.x, z - c.z) > 20 * (now - c.t) / 1000 + 3) return;
       Object.assign(c, { x, z, r: rot, t: now });
       socket.to(m.r.code).volatile.emit('car:move', m.r.cars.indexOf(c), { x, z, r: rot });
@@ -147,7 +154,7 @@ module.exports = function attachRooms(io) {
       if (!m.p.s || Math.hypot(m.p.s.x, m.p.s.z) > 8) return ack({ error: 'Do‘konga yaqinlashing' });
       if (!allow('buy:' + id, 10, 10000)) return ack({ error: 'Sekinroq' });
       const price = PRICES[item];
-      if (item === 'house' && wallet(id).inv.house) return ack({ error: 'Uyingiz bor' });
+      if (ONCE.includes(item) && wallet(id).inv[item]) return ack({ error: 'Bu sizda bor' });
       const paid = db.prepare('UPDATE users SET money=money-? WHERE id=? AND money>=?').run(price, id, price);
       if (!paid.changes) return ack({ error: 'Pul yetarli emas' });
       db.prepare(`INSERT INTO inventory VALUES(?,?,?)
@@ -158,7 +165,7 @@ module.exports = function attachRooms(io) {
     });
     socket.on('item:use', (item, ack) => {
       ack = reply(ack);
-      if (item === 'house' || item === 'ammo') return ack({ error: 'Bu o‘zi ishlaydi' });
+      if (ONCE.includes(item) || item === 'ammo') return ack({ error: 'Bu o‘zi ishlaydi' });
       const m = mine(), car = m?.r.cars[m.p.lastCar];
       if (item === 'paint' && !car) return ack({ error: 'Avval biror mashinani haydab ko‘ring' });
       const used = db.prepare('UPDATE inventory SET qty=qty-1 WHERE user_id=? AND item=? AND qty>0').run(id, String(item));
@@ -186,28 +193,31 @@ module.exports = function attachRooms(io) {
       socket.to(m.r.code).emit('popped', i);
     });
     let job = null;
-    socket.on('job:start', ack => {
+    socket.on('job:start', (i, ack) => {
       ack = reply(ack);
-      const m = mine(), at = m && where(m);
-      if (!at || Math.hypot(at.x, at.z - 10) > 7) return ack({ error: 'Sariq belgiga boring' });
-      if (!allow('job:' + id, 1, 30000)) return ack({ error: 'Biroz kuting' });
-      const spots = [[60, 40], [-60, -40], [100, -40], [-40, 100], [20, -80]];
-      const [x, z] = spots[crypto.randomInt(spots.length)];
-      job = { x, z, end: Date.now() + 122000 };
-      ack({ x, z });
+      if (!mine() || !Number.isInteger(i) || !MISSIONS[i]) return ack({ error: 'Topshiriq topilmadi' });
+      if (!allow('job:' + id, 6, 60000)) return ack({ error: 'Biroz kuting' });
+      const [points, time, reward] = MISSIONS[i];
+      job = { i, points, reward, step: 0, end: Date.now() + time * 1000 + 3000 };
+      ack({ points, time });
     });
-    socket.on('job:done', ack => {
+    socket.on('job:step', (_, ack) => {
       ack = reply(ack);
       const m = mine(), at = m && where(m);
-      if (!job || !at || Date.now() > job.end || Math.hypot(at.x - job.x, at.z - job.z) > 9)
-        return ack({ error: 'Hali bajarilmadi' });
+      if (!job || !at || Date.now() > job.end) return ack({ error: 'Faol topshiriq yo‘q' });
+      const [x, z] = job.points[job.step];
+      if (Math.hypot(at.x - x, at.z - z) > 10) return ack({ error: 'Server sizni hali nuqtada ko‘rmayapti' });
+      if (++job.step < job.points.length) return ack({ step: job.step });
+      // one reward per mission per 3 minutes
+      const reward = allow(`done:${id}:${job.i}`, 1, 180000) ? job.reward : 0;
       job = null;
-      pay(50);
-      ack({});
+      if (!reward) return ack({ error: 'Bu topshiriq uchun yaqinda pul oldingiz' });
+      pay(reward);
+      ack({ reward });
     });
     const add = (item, n) => db.prepare(`INSERT INTO inventory VALUES(?,?,?)
       ON CONFLICT(user_id,item) DO UPDATE SET qty=qty+excluded.qty`).run(id, item, n);
-    socket.on('reload', ack => {
+    socket.on('reload', (_, ack) => {
       ack = reply(ack);
       const inv = wallet(id).inv, n = Math.min(12 - (inv.clip || 0), inv.ammo || 0);
       if (n <= 0) return ack({ error: 'O‘q yo‘q. Do‘kondan oling' });
@@ -215,9 +225,9 @@ module.exports = function attachRooms(io) {
       socket.emit('wallet', wallet(id));
       ack({});
     });
-    socket.on('shoot', ack => {
+    socket.on('shoot', (_, ack) => {
       ack = reply(ack);
-      if (!allow('shoot:' + id, 4, 1000) || !wallet(id).inv.clip) return ack({ error: 'O‘q yo‘q' });
+      if (!allow('shoot:' + id, 10, 1000) || !wallet(id).inv.clip) return ack({ error: 'O‘q yo‘q' });
       add('clip', -1);
       socket.emit('wallet', wallet(id));
       ack({});
