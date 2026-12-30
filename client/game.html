@@ -28,6 +28,11 @@ button.on{background:#e98a6b}
 #bars{position:fixed;left:12px;top:104px;color:#fff}progress{width:70px}
 #dead{position:fixed;inset:0;z-index:7;background:#000b;color:#fff;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;align-content:center}
 #dead h2{width:100%;text-align:center}#dead[hidden]{display:none}#dead button{width:110px}
+#toast{position:fixed;top:36px;width:100%;text-align:center;color:#fff;font-weight:700;text-shadow:0 1px 4px #000;pointer-events:none;z-index:8}
+#tools{position:fixed;left:170px;bottom:12px;display:flex;gap:6px;align-items:center;color:#fff}
+#tools button{width:auto;height:36px;border-radius:8px}
+#list button{width:auto;height:40px;border-radius:8px;margin:4px}
+#buttons button{width:60px;height:60px}
 </style>
 </head>
 <body>
@@ -40,10 +45,12 @@ button.on{background:#e98a6b}
 <div id="panel" hidden><div id="list"></div><button id="exit">Yopish</button></div>
 <div id="bars">❤ <progress id="hp" max="100"></progress> ⚡ <progress id="sp" max="100"></progress></div>
 <div id="dead" hidden><h2>Hushingizdan ketdingiz</h2><button id="hospital">Kasalxona</button><button id="home">Uy</button></div>
+<div id="toast"></div><div id="tools"><button id="jobs">Topshiriq</button><button id="view">Yuz</button><button id="gfx">O‘rta</button><span id="fps"></span></div>
 <div id="stars"></div><button id="job" hidden>Topshiriq</button>
 <div id="stick"><div id="knob"></div></div>
 <div id="buttons">
   <button id="car" hidden>Minish</button>
+  <button id="swap">Qurol</button>
   <button id="fire">Otish</button>
   <button id="punch">Urish</button>
   <button id="kick">Tepish</button>
@@ -136,14 +143,16 @@ function windows(color) {
 
 // Dengiz, yer, yo'llar
 box(600, 1, 600, new THREE.MeshStandardMaterial({ color: '#1593ad', roughness: 0.12, metalness: 0.4 }), 0, -1.2, 0);
-box(280, 1, 280, '#d9c58f', 0, -0.55, 0);
+box(450, 1, 450, noise('#7d8f4e', 60, 60), 0, -0.56, 0);
+box(450, 1, 90, noise('#dcc78e', 60, 12), 0, -0.55, 180);
 box(264, 1, 264, noise('#5f8f48', 40, 40), 0, -0.5, 0);
+const dashes = [];
 for (let p = -100; p <= 100; p += 40) {
   box(10, 0.04, 264, noise('#41464d', 2, 50), p, 0.02, 0);
   box(264, 0.05, 10, noise('#41464d', 50, 2), 0, 0.025, p);
   for (let q = -128; q <= 128; q += 8) {
-    box(0.25, 0.02, 3, '#f4e7a1', p, 0.06, q);
-    box(3, 0.02, 0.25, '#f4e7a1', q, 0.06, p);
+    dashes.push([p, q, .25, 3]);
+    dashes.push([q, p, 3, .25]);
   }
 }
 
@@ -370,7 +379,7 @@ $('car').onclick = () => {
     const p = cars[driving].g.position, r = cars[driving].g.rotation.y;
     for (const a of [Math.PI / 2, -Math.PI / 2, Math.PI]) {
       const x = p.x + Math.sin(r + a) * 2.8, z = p.z + Math.cos(r + a) * 2.8;
-      if (hits(x, z, 0, 0.5) || carAt(x, z, driving, 2.2) || Math.abs(x) > 138 || Math.abs(z) > 138) continue;
+      if (hits(x, z, 0, 0.5) || carAt(x, z, driving, 2.2) || Math.abs(x) > 218 || Math.abs(z) > 218) continue;
       standUp(); hero.position.set(x, 0, z);
       socket?.emit('car:exit');
       return;
@@ -415,7 +424,7 @@ function updateCars(dt, ix, iy) {
   const sin = Math.sin(g.rotation.y), cos = Math.cos(g.rotation.y);
   const x = g.position.x + sin * speed * dt, z = g.position.z + cos * speed * dt;
   const blocked = [-1.5, 0, 1.5].some(d => hits(x + sin * d, z + cos * d, 0.5, 1))
-    || carAt(x, z, driving, 3) || Math.abs(x) > 137 || Math.abs(z) > 137;
+    || carAt(x, z, driving, 3) || Math.abs(x) > 217 || Math.abs(z) > 217;
   if (blocked) speed *= -0.3; else g.position.set(x, 0, z);
   hero.position.copy(g.position);
   if (lookId === null)
@@ -534,7 +543,7 @@ function updateWalkers(T) {
     w.root.rotation.order = 'YXZ';
     w.root.rotation.y = Math.PI / 2 - side * Math.PI / 2;
     const sw = pause ? 0 : Math.sin(T * w.speed * 3.6) * .5;
-    w.root.visible = w.root.position.distanceTo(hero.position) < 90;
+    w.root.visible = w.root.position.distanceTo(hero.position) < viewDist;
     [sw, -sw, -sw, pause ? -1.3 + Math.sin(T * 2) * .1 : sw].forEach((v, k) => { w.limbs[k].rotation.x = v; });
     bend(w.limbs);
     if (driving !== null && Math.abs(speed) > 3 && w.root.position.distanceTo(cars[driving].g.position) < 2.3) {
@@ -594,7 +603,7 @@ function updateWorld(T) {
   hemi.intensity = .25 + .6 * day;
   scene.backgroundIntensity = scene.environmentIntensity = light * cloudy;
   scene.fog.color.set('#e9d3bd').multiplyScalar(light * cloudy);
-  scene.fog.near = 70 - 60 * haze; scene.fog.far = 250 - 180 * haze;
+  scene.fog.near = viewDist * (.8 - .7 * haze); scene.fog.far = camera.far * (.8 - .55 * haze);
   clouds.color.setScalar(light * (kind ? .55 : 1));
   for (const m of nightSides) m.emissiveIntensity = (1 - day) * .9;
   glow.emissiveIntensity = .1 + (1 - day) * 2.5;
@@ -614,7 +623,8 @@ function updateWorld(T) {
 }
 
 // Do‘kon va inventar
-const items = { water: ['Suv', 5], burger: ['Burger', 12], energy: ['Energetik (tez yugurish)', 20],
+const items = { water: ['Suv', 5], burger: ['Burger', 12], energy: ['Energetik (tez yugurish)', 20], smg: ['Tez otar qurol', 120],
+  shotgun: ['Sochma qurol', 150], rifle: ['Uzoq otar qurol', 250],
   medkit: ['Dori qutisi', 25], ammo: ['O‘q (24 dona)', 15], paint: ['Mashina bo‘yog‘i', 50], house: ['Uy (tirilish joyi)', 300] };
 let wallet = null;
 box(8, .1, 6, '#e8d9b5', 0, .14, 0); box(3, 1, .8, '#8b5a2b', 0, .6, -1.8);
@@ -665,7 +675,10 @@ function drawMap(c, cx, cz, scale, rot) {
   const { width: W, height: H } = c.canvas;
   c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#2a8fb0'; c.fillRect(0, 0, W, H);
   c.translate(W / 2, H / 2); c.rotate(rot); c.scale(scale, scale); c.translate(-cx, -cz);
-  c.fillStyle = '#6fa35a'; c.fillRect(-132, -132, 264, 264);
+  c.fillStyle = '#7d8f4e'; c.fillRect(-225, -225, 450, 450);
+  c.fillStyle = '#dcc78e'; c.fillRect(-225, 135, 450, 90);
+  c.fillStyle = '#2f6b3a'; c.fillRect(-220, -130, 80, 260);
+  c.fillStyle = '#8b8b90'; c.fillRect(-220, -225, 440, 75);
   c.fillStyle = '#59606a';
   for (const p of roads) { c.fillRect(p - 5, -132, 10, 264); c.fillRect(-132, p - 5, 264, 10); }
   c.fillStyle = '#c9b8a6';
@@ -702,8 +715,8 @@ $('big').onpointermove = e => {
 };
 $('big').onpointerup = e => {
   if (drag && drag.moved < 10)
-    goal = snap(THREE.MathUtils.clamp(panX + (e.clientX - innerWidth / 2) / zoom, -130, 130),
-      THREE.MathUtils.clamp(panZ + (e.clientY - innerHeight / 2) / zoom, -130, 130));
+    goal = snap(THREE.MathUtils.clamp(panX + (e.clientX - innerWidth / 2) / zoom, -215, 215),
+      THREE.MathUtils.clamp(panZ + (e.clientY - innerHeight / 2) / zoom, -215, 215));
   drag = null;
 };
 function updateExtras() {
@@ -760,19 +773,54 @@ const pets = Array.from({ length: 12 }, (_, i) => {
   const legs = [[-.16, .35], [.16, .35], [-.16, -.35], [.16, -.35]].map(([x, z]) => box(.1, .5, .1, c, x, .25, z, g));
   return { g, legs, x: blocks[i % 5], z: blocks[(i * 2) % 5], size: i % 3 ? .7 : 1.2 };
 });
-// Yetkazib berish topshirig'i
+// Topshiriqlar
 let job = null;
-const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 14, 16, 1, true),
-  new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: .35, side: THREE.DoubleSide }));
+const beacon = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 16, 16, 1, true),
+  new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: .4, side: THREE.DoubleSide }));
 scene.add(beacon);
-$('job').onclick = () => {
-  if (!socket) return $('hint').textContent = 'Topshiriq uchun xonaga kiring';
-  socket.emit('job:start', res => {
-    if (res.error) return $('hint').textContent = res.error;
-    job = { x: res.x, z: res.z, end: Date.now() + 120000, sent: 0 };
-    goal = snap(res.x, res.z);
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text; clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 4000);
+}
+function ask(event, arg, done) {
+  if (!socket?.connected) return toast('Topshiriq uchun bosh sahifadan xonaga kiring');
+  socket.timeout(6000).emit(event, arg, (err, res) => {
+    if (err) return toast('Server javob bermadi: rooms.js yangilanganini tekshiring');
+    if (res.error) return toast(res.error);
+    done(res);
   });
+}
+const missions = ['Pochta: $50', 'Taksi: $80', 'Shahar poygasi: $150', 'Plyaj sayohati: $70',
+  'O‘rmon sayri: $70', 'Tog‘ etagi: $90', 'Qishloqqa yuk: $100', 'Katta aylana: $250'];
+$('jobs').onclick = () => {
+  $('panel').hidden = false;
+  $('list').replaceChildren(...missions.map((name, i) => {
+    const b = document.createElement('button'); b.textContent = name;
+    b.onclick = () => ask('job:start', i, res => {
+      job = { points: res.points, step: 0, end: Date.now() + res.time * 1000, sent: 0 };
+      goal = snap(...job.points[0]); $('panel').hidden = true; toast('Sariq ustunga boring');
+    });
+    return b;
+  }));
 };
+function updateJob() {
+  beacon.visible = !!job;
+  if (!job) return;
+  const [x, z] = job.points[job.step];
+  beacon.position.set(x, 8, z);
+  if (Date.now() > job.end) { job = goal = null; return toast('Vaqt tugadi'); }
+  if (!goal) goal = snap(x, z);
+  if (Math.hypot(hero.position.x - x, hero.position.z - z) > 6 || Date.now() - job.sent < 1000) return;
+  job.sent = Date.now();
+  ask('job:step', 0, res => {
+    if (!job) return;
+    if (res.reward) { job = goal = null; return toast(`Bajarildi: +$${res.reward}`); }
+    job.step = res.step; goal = snap(...job.points[job.step]); beep(880, .2);
+    toast(`Nuqta ${res.step}/${job.points.length}`);
+  });
+}
+
 function updateGame(dt, T) {
   const p = hero.position;
   body.rotation.set(0, 0, 0);
@@ -823,17 +871,7 @@ function updateGame(dt, T) {
     a.g.rotation.y = -q; a.g.scale.setScalar(a.size);
     a.legs.forEach((l, n) => { l.rotation.x = Math.sin(T * 7 + (n % 3 ? Math.PI : 0)) * .5; });
   });
-  $('job').hidden = !!job || driving !== null || Math.hypot(p.x, p.z - 10) > 4;
-  beacon.position.set(job ? job.x : 0, 7, job ? job.z : 10);
-  if (job) {
-    if (Date.now() > job.end) { job = goal = null; $('hint').textContent = 'Vaqt tugadi'; }
-    else if (Math.hypot(p.x - job.x, p.z - job.z) < 5 && Date.now() - job.sent > 2000) {
-      job.sent = Date.now();
-      socket.emit('job:done', res => {
-        if (!res.error) { job = goal = null; $('hint').textContent = 'Topshiriq bajarildi: +$50'; }
-      });
-    }
-  }
+  updateJob();
   $('stars').textContent = '★'.repeat(wanted) + (job ? ` Yetkazing: ${Math.ceil((job.end - Date.now()) / 1000)} s` : '');
 }
 
@@ -861,23 +899,35 @@ function updatePatrol(dt) {
   patrol.position.x += dx / d * step; patrol.position.z += dz / d * step;
   patrol.rotation.y = Math.atan2(dx, dz);
 }
+const guns = { pistol: ['To‘pponcha', 25, 1, 400, .2], smg: ['Tez otar', 22, 1, 130, .35],
+  shotgun: ['Sochma', 10, 4, 800, .4], rifle: ['Uzoq otar', 60, 1, 600, .9] };
+let gun = 'pistol', shotAt = 0, aim = 0;
+const gunModel = box(.14, .16, .5, '#1b1d20', 0, -.5, .22, armR.children.at(-1));
+$('swap').onclick = () => {
+  const owned = Object.keys(guns).filter(k => k === 'pistol' || wallet?.inv[k]);
+  gun = owned[(owned.indexOf(gun) + 1) % owned.length];
+  gunModel.scale.z = gun === 'pistol' ? .5 : gun === 'rifle' ? 1.3 : .9;
+  toast(guns[gun][0]);
+};
 function shoot() {
-  if (!socket || driving !== null || dead || safe()) return;
-  if (!wallet?.inv.clip) return socket.emit('reload', res => { if (res.error) $('hint').textContent = res.error; });
-  socket.emit('shoot', res => {
+  const [, range, width, delay] = guns[gun];
+  if (!socket || driving !== null || dead || safe() || performance.now() < shotAt) return;
+  shotAt = performance.now() + delay;
+  if (!wallet?.inv.clip) return ask('reload', 0, () => toast('O‘qlandi'));
+  socket.emit('shoot', 0, res => {
     if (res.error) return;
-    beep(900, .08, .2);
+    aim = .3; beep(gun === 'shotgun' ? 180 : 900, .08, .2);
     const r = hero.rotation.y, p = hero.position;
-    const hit = walkers.map((w, i) => {
+    const hits = walkers.map((w, i) => {
       const dx = w.root.position.x - p.x, dz = w.root.position.z - p.z;
-      return { w, i, dx, dz, along: dx * Math.sin(r) + dz * Math.cos(r), side: Math.abs(dx * Math.cos(r) - dz * Math.sin(r)) };
-    }).filter(t => !t.w.down && t.along > 0 && t.along < 25 && t.side < 1).sort((a, b) => a.along - b.along)[0];
-    const len = hit ? hit.along : 25;
-    const beam = box(.06, .06, len, '#ffe36b', p.x + Math.sin(r) * len / 2, p.y + 1.5, p.z + Math.cos(r) * len / 2);
-    beam.rotation.y = r; setTimeout(() => scene.remove(beam), 80);
-    if (!hit) return;
+      return { w, i, along: dx * Math.sin(r) + dz * Math.cos(r), side: Math.abs(dx * Math.cos(r) - dz * Math.sin(r)) };
+    }).filter(t => !t.w.down && t.along > 0 && t.along < range && t.side < width).sort((a, b) => a.along - b.along);
+    const len = hits[0]?.along ?? range;
+    const beam = box(.05, .05, len, '#ffe36b', p.x + Math.sin(r) * len / 2, p.y + 1.4, p.z + Math.cos(r) * len / 2);
+    beam.rotation.y = r; setTimeout(() => scene.remove(beam), 70);
+    if (!hits[0]) return;
     const next = { b: Math.floor(Math.random() * 25), start: Math.random() * 112 };
-    fall(hit.i, next, Math.sin(r), Math.cos(r)); crime(); socket.emit('hit', hit.i, next);
+    fall(hits[0].i, next, Math.sin(r), Math.cos(r)); crime(); socket.emit('hit', hits[0].i, next);
   });
 }
 $('fire').onpointerdown = shoot;
@@ -902,6 +952,56 @@ function updateStatus(dt) {
   $('fire').textContent = `Otish ${wallet?.inv.clip || 0}/${wallet?.inv.ammo || 0}`;
 }
 
+// Hududlar: o'rmon, tog', plyaj, qishloq
+function instances(geo, color, list, place) {
+  const mesh = new THREE.InstancedMesh(geo, mat(color), list.length), d = new THREE.Object3D();
+  list.forEach((item, i) => {
+    d.position.set(0, 0, 0); d.scale.set(1, 1, 1); place(d, item); d.updateMatrix(); mesh.setMatrixAt(i, d.matrix);
+  });
+  mesh.computeBoundingSphere(); scene.add(mesh);
+}
+instances(cube, '#f4e7a1', dashes, (d, [x, z, w, len]) => { d.position.set(x, .06, z); d.scale.set(w, .02, len); });
+const trees = Array.from({ length: 160 }, (_, i) => [-145 - (i * 37) % 70, -125 + (i * 53) % 250]);
+instances(new THREE.CylinderGeometry(.3, .45, 3, 7), '#6b4a2b', trees, (d, [x, z]) => d.position.set(x, 1.5, z));
+instances(new THREE.ConeGeometry(2.2, 6, 8), '#2f6b3a', trees, (d, [x, z]) => d.position.set(x, 5.5, z));
+for (const [x, z] of trees) solids.push({ x, z, w: .8, d: .8, h: 6 });
+for (let i = 0; i < 9; i++) {
+  const x = -200 + i * 50, h = 30 + (i * 17) % 30;
+  shape(new THREE.ConeGeometry(28, h, 9), '#77777e', x, h / 2, -200);
+  shape(new THREE.ConeGeometry(8, h * .28, 9), '#f2f4f7', x, h * .87, -200);
+  solids.push({ x, z: -200, w: 36, d: 36, h });
+}
+for (let i = 0; i < 14; i++) {
+  const x = -195 + i * 30, z = 160 + (i % 3) * 14;
+  box(.12, 2.4, .12, '#eeeeee', x, 1.2, z);
+  shape(new THREE.ConeGeometry(2, .8, 10), ['#ef476f', '#ffd166', '#118ab2'][i % 3], x, 2.6, z);
+}
+for (let z = -100; z <= 100; z += 50) {
+  box(10, 5, 8, '#a63a2b', 185, 2.5, z); box(11, 1, 9, '#5b4034', 185, 5.5, z);
+  box(30, .1, 34, '#c9a53f', 158, 0, z); solids.push({ x: 185, z, w: 10, d: 8, h: 5 });
+}
+
+// Sifat va FPS
+let front = false, viewDist = 90, frames = 0, stamp = performance.now(), quality = 1;
+const levels = [['Past', 1, false, 55, 180], ['O‘rta', 1.25, true, 90, 280], ['Yuqori', 2, true, 140, 450]];
+function setQuality() {
+  const [name, ratio, shadows, dist, far] = levels[quality];
+  renderer.setPixelRatio(Math.min(devicePixelRatio, ratio)); resize();
+  sun.castShadow = shadows; viewDist = dist; camera.far = far; camera.updateProjectionMatrix();
+  $('gfx').textContent = name;
+}
+$('gfx').onclick = () => { quality = (quality + 1) % 3; setQuality(); };
+$('view').onclick = () => { front = !front; };
+setQuality();
+function updatePerf(dt) {
+  frames++;
+  if (performance.now() - stamp > 1000) { $('fps').textContent = `${frames} FPS`; frames = 0; stamp = performance.now(); }
+  if (aim > 0 && driving === null) { aim -= dt; armR.rotation.x = -1.55; }
+  gunModel.visible = aim > 0;
+  $('swap').hidden = driving !== null;
+  for (const t of traffic) t.visible = t.position.distanceTo(hero.position) < viewDist * 1.6;
+}
+
 const clock = new THREE.Clock(), target = new THREE.Vector3();
 $('hint').textContent = 'Chapda yurish, o‘ngda kamerani aylantirish';
 
@@ -916,8 +1016,8 @@ renderer.setAnimationLoop(() => {
     const dz = -Math.sin(yaw) * ix + Math.cos(yaw) * iy;
     const speed = (crouching ? 2.5 : fast ? 10 : 5) * (Date.now() < boost ? 1.3 : 1) * amount / Math.hypot(dx, dz);
     const p = hero.position;
-    const nx = THREE.MathUtils.clamp(p.x + dx * speed * dt, -138, 138);
-    const nz = THREE.MathUtils.clamp(p.z + dz * speed * dt, -138, 138);
+    const nx = THREE.MathUtils.clamp(p.x + dx * speed * dt, -218, 218);
+    const nz = THREE.MathUtils.clamp(p.z + dz * speed * dt, -218, 218);
     if (!hits(nx, p.z, p.y, 0.45) && !carAt(nx, p.z, -1, 1.7)) p.x = nx;
     if (!hits(p.x, nz, p.y, 0.45) && !carAt(p.x, nz, -1, 1.7)) p.z = nz;
     hero.rotation.y = Math.atan2(dx, dz);
@@ -944,6 +1044,7 @@ renderer.setAnimationLoop(() => {
   updateGame(dt, (Date.now() + skew) / 1000);
   updatePatrol(dt);
   updateStatus(dt);
+  updatePerf(dt);
   sendTime += dt;
   if (socket?.connected && sendTime >= 0.1) {
     sendTime = 0;
@@ -957,10 +1058,10 @@ renderer.setAnimationLoop(() => {
   // Kamera devor ichiga kirmaydi
   target.copy(hero.position); target.y += 1.8;
   let x = target.x, y = target.y, z = target.z;
-  for (let d = 0.3; d <= 8; d += 0.3) {
-    const cx = target.x + Math.sin(yaw) * Math.cos(pitch) * d;
+  for (let d = 0.3; d <= (front ? 3.6 : 8); d += 0.3) {
+    const cx = target.x + Math.sin(yaw + (front ? Math.PI : 0)) * Math.cos(pitch) * d;
     const cy = target.y + Math.sin(pitch) * d;
-    const cz = target.z + Math.cos(yaw) * Math.cos(pitch) * d;
+    const cz = target.z + Math.cos(yaw + (front ? Math.PI : 0)) * Math.cos(pitch) * d;
     if (hits(cx, cz, cy, 0.3)) break;
     x = cx; y = cy; z = cz;
   }
