@@ -1,0 +1,20 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; font-family: system-ui, sans-serif; color: #f4fbfa;
+  background: linear-gradient(#10324a, #1d6670 60%, #e98a6b); }
+header { display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; }
+h1 { margin: 0; font-size: 1.5rem; }
+h2 { margin: 0; font-size: 1.2rem; }
+.panel { display: grid; gap: 10px; max-width: 420px; margin: 8px auto; padding: 18px;
+  background: #0b2233e6; border-radius: 14px; }
+label { display: grid; gap: 4px; }
+.check { display: flex; gap: 8px; align-items: center; }
+input:not([type=checkbox]), button { min-height: 46px; width: 100%; font: inherit; border-radius: 8px; }
+input:not([type=checkbox]) { padding: 0 12px; border: 1px solid #6ea8ad; background: #fff; color: #10222e; }
+button { border: 0; background: #ffd27a; color: #2b1d05; font-weight: 600; }
+button:disabled { opacity: .5; }
+.link { background: none; color: #bfe9e6; text-decoration: underline; }
+.row { display: flex; gap: 8px; }
+#roomCode { margin: 0; font-size: 2.6rem; letter-spacing: .15em; user-select: all; }
+ul { margin: 0; padding-left: 18px; line-height: 1.9; }
+#message { text-align: center; min-height: 1.5em; padding: 0 12px; }
