@@ -23,6 +23,7 @@ button.on{background:#e98a6b}
   <button id="run">Yugurish</button>
   <button id="jump">Sakrash</button>
 </div>
+<script src="/socket.io/socket.io.js"></script>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 
@@ -158,12 +159,84 @@ shape(ball(0.04), '#1b1b1b', -0.11, 2.1, 0.28, body);
 shape(ball(0.04), '#1b1b1b', 0.11, 2.1, 0.28, body);
 function limb(x, y, color, end) {
   const g = new THREE.Group(); g.position.set(x, y, 0); body.add(g);
+  g.name = 'limb' + body.children.length;
   shape(capsule(0.14, 0.55), color, 0, -0.38, 0, g);
   shape(ball(0.15), end, 0, -0.8, 0.04, g).scale.z = 1.3;
   return g;
 }
 const legL = limb(-0.22, 0.9, '#2f4a73', '#222222'), legR = limb(0.22, 0.9, '#2f4a73', '#222222');
 const armL = limb(-0.54, 1.75, '#e8604c', '#d9a47e'), armR = limb(0.54, 1.75, '#e8604c', '#d9a47e');
+
+// Multiplayer
+const template = hero.clone();
+const limbNames = [legL, legR, armL, armR].map(l => l.name);
+const others = new Map(); // id -> { model, limbs, to, phase }
+const names = new Map();
+function label(text) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.font = 'bold 32px system-ui'; g.textAlign = 'center';
+  g.lineWidth = 6; g.strokeStyle = '#000'; g.strokeText(text, 128, 42);
+  g.fillStyle = '#fff'; g.fillText(text, 128, 42);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: t }));
+  sprite.scale.set(2.6, 0.65, 1); sprite.position.y = 3;
+  return sprite;
+}
+function drop(id) {
+  const o = others.get(id);
+  if (o) { scene.remove(o.model); others.delete(id); }
+}
+const room = new URLSearchParams(location.search).get('room');
+const token = sessionStorage.getItem('token');
+let socket = null, status = 'Yakka rejim', sendTime = 0;
+hero.position.set(Math.random() * 6 - 3, 0, Math.random() * 6 - 3);
+function roomUpdate(r) {
+  const online = r.players.filter(p => p.online);
+  online.forEach(p => names.set(p.id, p.nick));
+  for (const id of others.keys()) if (!online.some(p => p.id === id)) drop(id);
+  status = `Xona ${r.code}: ${online.length} o‘yinchi`;
+  $('hint').textContent = status;
+}
+if (room && token) {
+  socket = io({ auth: { token } });
+  socket.on('connect', () => socket.emit('room:join', room, res => {
+    if (res.error) $('hint').textContent = res.error; else roomUpdate(res.room);
+  }));
+  socket.on('room:update', roomUpdate);
+  socket.on('disconnect', () => { $('hint').textContent = 'Qayta ulanmoqda…'; });
+  socket.on('connect_error', e => {
+    $('hint').textContent = e.message === 'AUTH' ? 'Avval bosh sahifada kiring' : 'Qayta ulanmoqda…';
+  });
+  socket.on('move', (id, s) => {
+    let o = others.get(id);
+    if (!o) {
+      const model = template.clone();
+      model.position.set(s.x, s.y, s.z);
+      model.add(label(names.get(id) || 'O‘yinchi'));
+      scene.add(model);
+      o = { model, limbs: limbNames.map(n => model.getObjectByName(n)), phase: 0 };
+      others.set(id, o);
+    }
+    o.to = s;
+  });
+}
+function updateOthers(dt) {
+  const k = 1 - Math.exp(-12 * dt);
+  for (const { model, limbs, to, ...rest } of others.values()) {
+    model.position.lerp(to, k);
+    const turn = Math.atan2(Math.sin(to.r - model.rotation.y), Math.cos(to.r - model.rotation.y));
+    model.rotation.y += turn * k;
+    model.children[0].scale.y = to.c ? 0.7 : 1;
+  }
+  for (const o of others.values()) {
+    o.phase += dt * (o.to.a === 2 ? 14 : 9);
+    const sw = o.to.a ? Math.sin(o.phase) * (o.to.a === 2 ? 1 : 0.6) : 0;
+    const air = o.to.y > 0.05;
+    [air ? -0.7 : sw, air ? 0.4 : -sw, air ? -2.2 : -sw, air ? -2.2 : sw]
+      .forEach((a, i) => { o.limbs[i].rotation.x = a; });
+  }
+}
 
 // Boshqaruv
 let jx = 0, jy = 0, stickId = null, lookId = null, lx = 0, ly = 0;
@@ -234,6 +307,15 @@ renderer.setAnimationLoop(() => {
   armL.rotation.x = air ? -2.2 : -swing;
   armR.rotation.x = air ? -2.2 : swing;
   body.scale.y = crouching ? 0.7 : 1;
+
+  updateOthers(dt);
+  sendTime += dt;
+  if (socket?.connected && sendTime >= 0.1) {
+    sendTime = 0;
+    const p = hero.position;
+    socket.volatile.emit('move', { x: p.x, y: p.y, z: p.z, r: hero.rotation.y,
+      a: amount > 0.1 ? (fast ? 2 : 1) : 0, c: crouching });
+  }
 
   // Kamera devor ichiga kirmaydi
   target.copy(hero.position); target.y += 1.8;
