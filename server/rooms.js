@@ -68,6 +68,19 @@ module.exports = function attachRooms(io) {
       const r = find(id); if (r) remove(r, id);
       reply(ack)({});
     });
+    socket.on('move', s => {
+      const r = find(id), p = r?.players.get(id), now = Date.now();
+      if (!p || p.sid !== socket.id || !s || now - (p.t || 0) < 60) return;
+      const v = [s.x, s.y, s.z, s.r].map(Number);
+      if (!v.every(Number.isFinite)) return;
+      const [x, y, z, rot] = v;
+      if (Math.abs(x) > 98 || Math.abs(z) > 98 || y < 0 || y > 4) return;
+      // reject teleporting
+      if (p.s && Math.hypot(x - p.s.x, z - p.s.z) > 14 * (now - p.t) / 1000 + 3) return;
+      p.t = now;
+      p.s = { x, y, z, r: rot, a: [0, 1, 2].includes(s.a) ? s.a : 0, c: !!s.c };
+      socket.to(r.code).volatile.emit('move', id, p.s);
+    });
     socket.on('ping:check', ack => reply(ack)());
 
     socket.on('disconnect', () => {
