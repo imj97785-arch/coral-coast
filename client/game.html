@@ -13,10 +13,18 @@ canvas{display:block}
 button{width:70px;height:70px;border-radius:50%;border:2px solid #fff8;background:#0006;color:#fff;font:600 13px system-ui;touch-action:none}
 button.on{background:#e98a6b}
 #hint{position:fixed;top:8px;width:100%;text-align:center;color:#06263a;font-weight:600;pointer-events:none}
+#mini{position:fixed;right:12px;top:12px;width:140px;height:140px;border-radius:50%;border:3px solid #fff}
+#dist{position:fixed;right:12px;top:162px;width:146px;text-align:center;color:#fff;font-weight:700;text-shadow:0 1px 4px #000}
+#map{position:fixed;inset:0;z-index:5}#map[hidden]{display:none}
+#map>div{position:fixed;right:10px;bottom:10px;display:flex;gap:8px}
 </style>
 </head>
 <body>
 <div id="hint">Yuklanmoqda…</div>
+<canvas id="mini" width="140" height="140"></canvas><div id="dist"></div>
+<div id="map" hidden><canvas id="big"></canvas><div>
+  <button id="plus">+</button><button id="minus">−</button><button id="clear">Bekor</button><button id="close">Yopish</button>
+</div></div>
 <div id="stick"><div id="knob"></div></div>
 <div id="buttons">
   <button id="car" hidden>Minish</button>
@@ -150,23 +158,46 @@ for (let p = -70; p <= 70; p += 20) for (const q of [-46, -34, 34, 46]) {
 for (const [x, z] of [[-10, -10], [10, -10], [-10, 10], [10, 10]]) palm(x, z);
 for (let p = -80; p <= 80; p += 20) { palm(p, -82); palm(p, 82); }
 
-// Qahramon
-const hero = new THREE.Group(); scene.add(hero);
-const body = new THREE.Group(); hero.add(body);
-shape(capsule(0.34, 0.45), '#e8604c', 0, 1.34, 0, body).scale.z = 0.75;
-shape(ball(0.3), '#d9a47e', 0, 2.08, 0, body);
-shape(ball(0.32), '#2d1e18', 0, 2.17, -0.05, body).scale.y = 0.85;
-shape(ball(0.04), '#1b1b1b', -0.11, 2.1, 0.28, body);
-shape(ball(0.04), '#1b1b1b', 0.11, 2.1, 0.28, body);
-function limb(x, y, color, end) {
-  const g = new THREE.Group(); g.position.set(x, y, 0); body.add(g);
-  g.name = 'limb' + body.children.length;
-  shape(capsule(0.14, 0.55), color, 0, -0.38, 0, g);
-  shape(ball(0.15), end, 0, -0.8, 0.04, g).scale.z = 1.3;
-  return g;
+// Odam modeli
+const G = {
+  torso: new THREE.LatheGeometry([[0,0],[.25,.02],[.23,.25],[.33,.6],[.3,.72],[.1,.8],[0,.8]].map(p => new THREE.Vector2(...p)), 16),
+  head: ball(.22), hair: new THREE.SphereGeometry(.24, 18, 12, 0, 7, 0, 1.7), eye: ball(.028), ear: ball(.05),
+  neck: new THREE.CylinderGeometry(.08, .09, .14, 10), nose: new THREE.ConeGeometry(.035, .1, 8),
+  thigh: capsule(.14, .32), shin: capsule(.11, .36), upper: capsule(.1, .28), fore: capsule(.075, .28),
+  hand: ball(.085), shoe: capsule(.11, .18), hips: capsule(.17, .14)
+};
+function human(shirt, pants, skin, hairColor) {
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); root.scale.setScalar(0.88);
+  const add = (g, c, x, y, z, p = body) => shape(g, c, x, y, z, p);
+  add(G.torso, shirt, 0, 1.08, 0).scale.z = .65;
+  const hips = add(G.hips, pants, 0, 1.1, 0); hips.rotation.z = Math.PI / 2; hips.scale.z = .8;
+  add(G.neck, skin, 0, 1.93, 0);
+  add(G.head, skin, 0, 2.15, 0).scale.set(.9, 1.12, .95);
+  add(G.hair, hairColor, 0, 2.18, -.02).rotation.x = -.45;
+  add(G.nose, skin, 0, 2.12, .22).rotation.x = Math.PI / 2;
+  for (const x of [-1, 1]) {
+    add(G.eye, '#f4f4f4', x * .075, 2.19, .185);
+    add(G.eye, '#20150f', x * .075, 2.19, .208).scale.setScalar(.55);
+    add(G.ear, skin, x * .2, 2.14, 0).scale.x = .5;
+  }
+  const limbs = [[-.17, 1.1, 1], [.17, 1.1, 1], [-.42, 1.75, 0], [.42, 1.75, 0]].map(([x, y, leg], i) => {
+    const top = new THREE.Group(), low = new THREE.Group();
+    top.position.set(x, y, 0); top.name = 'limb' + i; body.add(top);
+    add(leg ? G.thigh : G.upper, leg ? pants : shirt, 0, -.23, 0, top);
+    low.position.y = leg ? -.5 : -.42; top.add(low);
+    add(leg ? G.shin : G.fore, leg ? pants : skin, 0, -.23, 0, low);
+    if (leg) add(G.shoe, '#1c1c1f', 0, -.52, .07, low).rotation.x = Math.PI / 2;
+    else { add(G.hand, skin, 0, -.47, 0, low).scale.z = .6; low.rotation.x = -.25; }
+    return top;
+  });
+  scene.add(root);
+  return { root, body, limbs };
 }
-const legL = limb(-0.22, 0.9, '#2f4a73', '#222222'), legR = limb(0.22, 0.9, '#2f4a73', '#222222');
-const armL = limb(-0.54, 1.75, '#e8604c', '#d9a47e'), armR = limb(0.54, 1.75, '#e8604c', '#d9a47e');
+function bend(limbs) {
+  for (const leg of limbs.slice(0, 2)) leg.children.at(-1).rotation.x = Math.max(0, leg.rotation.x) * 1.2;
+}
+const me = human('#2f6fb0', '#2b3242', '#c98e6a', '#24170f');
+const hero = me.root, body = me.body, [legL, legR, armL, armR] = me.limbs;
 
 // Multiplayer
 const template = hero.clone();
@@ -236,28 +267,55 @@ function updateOthers(dt) {
     const air = o.to.y > 0.05;
     [air ? -0.7 : sw, air ? 0.4 : -sw, air ? -2.2 : -sw, air ? -2.2 : sw]
       .forEach((a, i) => { o.limbs[i].rotation.x = a; });
+    bend(o.limbs);
   }
 }
 
 // Mashinalar
 let driving = null, speed = 0, myId = null, braking = false;
-const wheel = new THREE.CylinderGeometry(0.45, 0.45, 0.35, 16); wheel.rotateZ(Math.PI / 2);
-const cars = [[-17, 4], [17, -4], [4, 17], [-4, -17], [23, 10]].map(([x, z], i) => {
-  const g = new THREE.Group(); scene.add(g); g.position.set(x, 0, z);
-  const paint = new THREE.MeshStandardMaterial({
-    color: ['#d7263d', '#f4b400', '#1b6ef3', '#f5f5f5', '#222831'][i], roughness: 0.25, metalness: 0.6 });
-  box(2, 0.6, 4, paint, 0, 0.8, 0, g);
-  box(1.8, 0.65, 2, '#1d3b52', 0, 1.4, -0.3, g);
-  box(1.85, 0.12, 1.7, paint, 0, 1.78, -0.35, g);
-  for (const sx of [-1, 1]) {
-    for (const wz of [-1.3, 1.3]) shape(wheel, '#15171a', sx, 0.45, wz, g);
-    box(0.4, 0.2, 0.05, '#fff3b0', sx * 0.65, 0.88, 2.02, g);
-    box(0.4, 0.2, 0.05, '#e01e1e', sx * 0.65, 0.88, -2.02, g);
+const tyre = new THREE.CylinderGeometry(.43, .43, .3, 24); tyre.rotateZ(Math.PI / 2);
+const rim = new THREE.CylinderGeometry(.27, .27, .32, 10); rim.rotateZ(Math.PI / 2);
+function profile(points, width) {
+  const sh = new THREE.Shape(); sh.moveTo(...points[0]);
+  points.slice(1).forEach(p => p.length === 4 ? sh.quadraticCurveTo(...p) : sh.lineTo(...p));
+  const g = new THREE.ExtrudeGeometry(sh, { depth: width, bevelThickness: .1, bevelSize: .08, bevelSegments: 3 });
+  g.rotateY(-Math.PI / 2); g.translate(width / 2, 0, 0);
+  return g;
+}
+const shellGeo = profile([[-2,.45],[-2.05,.95],[-1.9,1.08,-1.3,1.1],[.8,1.05],[1.9,.95,2.05,.7],[2,.45],
+  [1.75,.45],[1.3,1.05,.8,.45],[-.8,.45],[-1.3,1.05,-1.75,.45]], 1.7);
+const glassGeo = profile([[-1.45,1.08],[-.95,1.62,-.5,1.66],[.15,1.64],[.6,1.55,1.05,1.05]], 1.5);
+const roofGeo = profile([[-.95,1.62],[-.6,1.74,.2,1.66],[.1,1.62]], 1.52);
+const glassMat = new THREE.MeshPhysicalMaterial({ color: '#17242e', roughness: .05, metalness: .6 });
+function carModel(color) {
+  const g = new THREE.Group(); scene.add(g);
+  const paint = new THREE.MeshPhysicalMaterial({ color, roughness: .3, metalness: .55, clearcoat: 1 });
+  for (const [geo, m] of [[shellGeo, paint], [glassGeo, glassMat], [roofGeo, paint]]) {
+    const mesh = new THREE.Mesh(geo, m); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
   }
+  for (const x of [-.85, .85]) {
+    for (const z of [-1.27, 1.28]) {
+      shape(tyre, '#121314', x, .43, z, g);
+      shape(rim, '#c9ced3', x * 1.02, .43, z, g);
+    }
+    box(.45, .14, .08, '#fdf6d0', x * .7, .78, 2.1, g);
+    box(.45, .14, .08, '#b3141c', x * .7, .9, -2.13, g);
+    box(.25, .14, .2, color, x * 1.17, 1.15, .85, g);
+  }
+  box(.8, .2, .08, '#15171a', 0, .65, 2.11, g);
+  box(.6, .18, .05, '#f1f1f1', 0, .65, -2.14, g);
+  return g;
+}
+const cars = [[-12, 4], [12, -4], [4, 12], [-4, -12], [12, 4]].map(([x, z], i) => {
+  const g = carModel(['#a5121f', '#d99a00', '#14478f', '#d9dce0', '#1d2127'][i]);
+  g.position.set(x, 0, z);
   return { g, driver: null, to: { x, y: 0, z, r: 0 } };
 });
-const carAt = (x, z, skip, pad) => cars.some((c, i) =>
-  i !== skip && Math.hypot(x - c.g.position.x, z - c.g.position.z) < pad);
+const carAt = (x, z, skip, pad) => [...cars.filter((c, i) => i !== skip).map(c => c.g), ...traffic]
+  .some(g => {
+    const d = Math.hypot(x - g.position.x, z - g.position.z);
+    return d < pad && d < Math.hypot(hero.position.x - g.position.x, hero.position.z - g.position.z);
+  });
 const nearest = () => cars.findIndex(c => c.driver === null &&
   hero.position.distanceTo(c.g.position) < 3.8);
 function sit(i) {
@@ -363,6 +421,124 @@ addEventListener('keyup', e => { keys[e.code] = false; });
 
 const hits = (x, z, y, pad) => solids.some(s =>
   y < s.h && Math.abs(x - s.x) < s.w / 2 + pad && Math.abs(z - s.z) < s.d / 2 + pad);
+// Trafik, svetofor va piyodalar (telefon soatiga qarab hisoblanadi, hammada bir xil)
+const roads = [-60, -20, 20, 60];
+const lamp = () => new THREE.MeshStandardMaterial({ emissiveIntensity: 2 });
+const lightZ = lamp(), lightX = lamp();
+for (const x of roads) for (const z of roads) for (const [sx, sz] of [[1, 1], [-1, -1]]) {
+  const px = x + sx * 5.8, pz = z + sz * 5.8;
+  box(.15, 4, .15, '#2c3136', px, 2, pz);
+  box(.35, .35, .12, lightZ, px, 4.1, pz + sz * .12);
+  box(.12, .35, .35, lightX, px + sx * .12, 3.6, pz);
+}
+const traffic = [], lanes = [];
+roads.forEach((p, i) => [1, -1].forEach(dir => [true, false].forEach(alongZ => {
+  if ((i + (dir > 0) + alongZ) % 2) return;
+  for (const k of [0, 2]) {
+    traffic.push(carModel(['#7c8894', '#2e6b4f', '#8c2f39', '#e8e8e8'][traffic.length % 4]));
+    lanes.push({ p, dir, alongZ, k: k + i });
+  }
+})));
+function updateTraffic(T) {
+  const phase = T % 16;
+  for (const [m, on] of [[lightZ, phase < 7], [lightX, phase >= 8 && phase < 15]]) {
+    const c = on ? '#19e35a' : '#ff2a2a'; m.color.set(c); m.emissive.set(c);
+  }
+  traffic.forEach((g, n) => {
+    const { p, dir, alongZ, k } = lanes[n];
+    const go = THREE.MathUtils.smoothstep((T - (alongZ ? 0 : 8)) % 16, 0, 7);
+    const steps = Math.floor((T - (alongZ ? 0 : 8)) / 16);
+    const u = -67 + ((k + steps) % 4) * 40 + go * 40;
+    if (alongZ) g.position.set(p - 2.5 * dir, 0, u * dir);
+    else g.position.set(u * dir, 0, p + 2.5 * dir);
+    g.rotation.y = alongZ ? (dir > 0 ? 0 : Math.PI) : dir * Math.PI / 2;
+  });
+}
+const shirts = ['#d96c4f', '#3d8d7a', '#e8c547', '#8a5fa8', '#efefef', '#44607f'];
+const skins = ['#e0ac86', '#b97a56', '#8d5a3c', '#f0c3a0'];
+const walkers = Array.from({ length: 12 }, (_, i) => ({
+  ...human(shirts[i % 6], ['#2b3242', '#6b6250', '#1f1f23'][i % 3], skins[i % 4], ['#1a100a', '#5a3a1e', '#c9a25a'][i % 3]),
+  bx: [-40, 0, 40][i % 3], bz: [-40, 0, 40][Math.floor(i / 3) % 3], speed: 1.3 + (i % 4) * .25, start: i * 23
+}));
+function updateWalkers(T) {
+  for (const w of walkers) {
+    const d = (w.start + T * w.speed) % 112, side = Math.floor(d / 28), a = d % 28 - 14;
+    const [x, z] = [[a, -14], [14, a], [-a, 14], [-14, -a]][side];
+    w.root.position.set(w.bx + x, .1, w.bz + z);
+    w.root.rotation.y = Math.PI / 2 - side * Math.PI / 2;
+    const sw = Math.sin(T * w.speed * 3.6) * .5;
+    [sw, -sw, -sw, sw].forEach((v, i) => { w.limbs[i].rotation.x = v; });
+    bend(w.limbs);
+  }
+}
+
+// Xarita va GPS
+const mini = $('mini').getContext('2d'), big = $('big').getContext('2d');
+let goal = null, zoom = 2.5, panX = 0, panZ = 0, drag = null;
+const nearRoad = v => roads.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a);
+const snap = (x, z) => Math.abs(nearRoad(x) - x) < Math.abs(nearRoad(z) - z)
+  ? { x: nearRoad(x), z, v: true } : { x, z: nearRoad(z), v: false };
+function route() {
+  const a = snap(hero.position.x, hero.position.z), b = goal;
+  if (a.v !== b.v) return [a, a.v ? { x: a.x, z: b.z } : { x: b.x, z: a.z }, b];
+  const k = a.v ? 'z' : 'x';
+  if (a.v ? a.x === b.x : a.z === b.z) return [a, b];
+  const m = roads.reduce((p, q) => Math.abs(a[k] - q) + Math.abs(b[k] - q) < Math.abs(a[k] - p) + Math.abs(b[k] - p) ? q : p);
+  return [a, { ...a, [k]: m }, { ...b, [k]: m }, b];
+}
+function drawMap(c, cx, cz, scale, rot) {
+  const { width: W, height: H } = c.canvas;
+  c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#2a8fb0'; c.fillRect(0, 0, W, H);
+  c.translate(W / 2, H / 2); c.rotate(rot); c.scale(scale, scale); c.translate(-cx, -cz);
+  c.fillStyle = '#6fa35a'; c.fillRect(-92, -92, 184, 184);
+  c.fillStyle = '#59606a';
+  for (const p of roads) { c.fillRect(p - 5, -92, 10, 184); c.fillRect(-92, p - 5, 184, 10); }
+  c.fillStyle = '#c9b8a6';
+  for (const s of solids) if (s.w > 5) c.fillRect(s.x - s.w / 2, s.z - s.d / 2, s.w, s.d);
+  const dot = (x, z, color, r) => { c.fillStyle = color; c.beginPath(); c.arc(x, z, r, 0, 7); c.fill(); };
+  if (goal) {
+    c.strokeStyle = '#d04bff'; c.lineWidth = 2.5; c.beginPath();
+    route().forEach((p, i) => i ? c.lineTo(p.x, p.z) : c.moveTo(p.x, p.z));
+    c.stroke(); dot(goal.x, goal.z, '#d04bff', 3.5);
+  }
+  for (const car of cars) dot(car.g.position.x, car.g.position.z, '#ffd27a', 2);
+  for (const f of others.values()) dot(f.model.position.x, f.model.position.z, '#3df5ff', 3);
+  c.translate(hero.position.x, hero.position.z);
+  c.rotate(-(driving === null ? hero.rotation.y : cars[driving].g.rotation.y));
+  c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, 5); c.lineTo(-3.5, -4); c.lineTo(3.5, -4); c.fill();
+}
+$('mini').onclick = () => {
+  $('map').hidden = false; panX = hero.position.x; panZ = hero.position.z;
+  $('big').width = innerWidth; $('big').height = innerHeight;
+};
+$('close').onclick = () => { $('map').hidden = true; };
+$('plus').onclick = () => { zoom = Math.min(8, zoom * 1.4); };
+$('minus').onclick = () => { zoom = Math.max(1, zoom / 1.4); };
+$('clear').onclick = () => { goal = null; };
+$('big').onpointerdown = e => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; };
+$('big').onpointermove = e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  panX -= dx / zoom; panZ -= dy / zoom;
+  drag = { x: e.clientX, y: e.clientY, moved: drag.moved + Math.abs(dx) + Math.abs(dy) };
+};
+$('big').onpointerup = e => {
+  if (drag && drag.moved < 10)
+    goal = snap(THREE.MathUtils.clamp(panX + (e.clientX - innerWidth / 2) / zoom, -90, 90),
+      THREE.MathUtils.clamp(panZ + (e.clientY - innerHeight / 2) / zoom, -90, 90));
+  drag = null;
+};
+function updateExtras() {
+  const T = Date.now() / 1000;
+  updateTraffic(T); updateWalkers(T);
+  if (goal && Math.hypot(goal.x - hero.position.x, goal.z - hero.position.z) < 7) goal = null;
+  drawMap(mini, hero.position.x, hero.position.z, 1.6, yaw);
+  if (!$('map').hidden) drawMap(big, panX, panZ, zoom, 0);
+  let dist = 0;
+  if (goal) route().reduce((a, b) => (dist += Math.hypot(b.x - a.x, b.z - a.z), b));
+  $('dist').textContent = goal ? `${Math.round(dist)} m` : '';
+}
+
 const clock = new THREE.Clock(), target = new THREE.Vector3();
 $('hint').textContent = 'Chapda yurish, o‘ngda kamerani aylantirish';
 
@@ -396,10 +572,12 @@ renderer.setAnimationLoop(() => {
   legR.rotation.x = air ? 0.4 : -swing;
   armL.rotation.x = air ? -2.2 : -swing;
   armR.rotation.x = air ? -2.2 : swing;
+  bend(me.limbs);
   body.scale.y = crouching ? 0.7 : 1;
 
   updateOthers(dt);
   updateCars(dt, ix, iy);
+  updateExtras();
   sendTime += dt;
   if (socket?.connected && sendTime >= 0.1) {
     sendTime = 0;
