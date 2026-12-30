@@ -11,7 +11,7 @@ module.exports = function attachRooms(io) {
   const update = r => io.to(r.code).emit('room:update', view(r));
   const find = id => [...rooms.values()].find(r => r.players.has(id));
 
-  const newCars = () => [[-17, 4], [17, -4], [4, 17], [-4, -17], [23, 10]]
+  const newCars = () => [[-12, 4], [12, -4], [4, 12], [-4, -12], [12, 4]]
     .map(([x, z]) => ({ x, z, r: 0, driver: null, t: 0 }));
   const sendCars = r => io.to(r.code).emit('cars', r.cars);
   function release(r, id) {
