@@ -135,7 +135,7 @@ module.exports = function attachRooms(io) {
     socket.on('hit', (i, next) => {
       const m = mine(), car = m?.r.cars.find(k => k.driver === id);
       const b = Number(next?.b), start = Number(next?.start);
-      if (!car || !Number.isInteger(i) || i < 0 || i >= 18 || !Number.isInteger(b) || b < 0 || b >= 25
+      if (!m || !Number.isInteger(i) || i < 0 || i >= 32 || !Number.isInteger(b) || b < 0 || b >= 25
         || !Number.isFinite(start) || !allow('hit:' + id, 10, 10000)) return;
       socket.to(m.r.code).emit('down', i, { b, start });
     });
@@ -159,6 +159,40 @@ module.exports = function attachRooms(io) {
       const used = db.prepare('UPDATE inventory SET qty=qty-1 WHERE user_id=? AND item=? AND qty>0').run(id, String(item));
       if (!used.changes) return ack({ error: 'Sizda yo‘q' });
       socket.emit('wallet', wallet(id));
+      ack({});
+    });
+    const where = m => m.r.cars.find(c => c.driver === id) || m.p.s;
+    const pay = sum => {
+      db.prepare('UPDATE users SET money=money+? WHERE id=?').run(sum, id);
+      socket.emit('wallet', wallet(id));
+    };
+    socket.on('pop', i => {
+      const m = mine(), at = m && where(m);
+      if (!at || !Number.isInteger(i) || i < 0 || i >= 20) return;
+      const blocks = [-80, -40, 0, 40, 80];
+      const x = blocks[i % 5] + 13, z = blocks[Math.floor(i / 5)] + (i % 2 ? 5 : -5);
+      if (Math.hypot(at.x - x, at.z - z) > 4 || !allow(`pop:${id}:${i}`, 1, 60000)) return;
+      pay(5);
+      socket.to(m.r.code).emit('popped', i);
+    });
+    let job = null;
+    socket.on('job:start', ack => {
+      ack = reply(ack);
+      const m = mine(), at = m && where(m);
+      if (!at || Math.hypot(at.x, at.z - 10) > 7) return ack({ error: 'Sariq belgiga boring' });
+      if (!allow('job:' + id, 1, 30000)) return ack({ error: 'Biroz kuting' });
+      const spots = [[60, 40], [-60, -40], [100, -40], [-40, 100], [20, -80]];
+      const [x, z] = spots[crypto.randomInt(spots.length)];
+      job = { x, z, end: Date.now() + 122000 };
+      ack({ x, z });
+    });
+    socket.on('job:done', ack => {
+      ack = reply(ack);
+      const m = mine(), at = m && where(m);
+      if (!job || !at || Date.now() > job.end || Math.hypot(at.x - job.x, at.z - job.z) > 9)
+        return ack({ error: 'Hali bajarilmadi' });
+      job = null;
+      pay(50);
       ack({});
     });
     socket.on('ping:check', ack => reply(ack)());
