@@ -1,0 +1,83 @@
+const crypto = require('crypto');
+const { allow } = require('./security');
+const rooms = new Map(); // code -> { code, hostId, players: Map<userId, player> }
+const MAX = 4, GRACE = 30000;
+
+module.exports = function attachRooms(io) {
+  const view = r => ({
+    code: r.code, hostId: r.hostId, max: MAX,
+    players: [...r.players.values()].map(p => ({ id: p.id, nick: p.nick, online: p.online }))
+  });
+  const update = r => io.to(r.code).emit('room:update', view(r));
+  const find = id => [...rooms.values()].find(r => r.players.has(id));
+
+  function passHost(r) {
+    if (r.players.get(r.hostId)?.online) return;
+    const next = [...r.players.values()].find(p => p.online);
+    if (next) r.hostId = next.id;
+  }
+  function remove(r, id) {
+    const p = r.players.get(id);
+    if (!p) return;
+    clearTimeout(p.timer);
+    io.sockets.sockets.get(p.sid)?.leave(r.code);
+    r.players.delete(id);
+    if (!r.players.size) return rooms.delete(r.code);
+    passHost(r);
+    update(r);
+  }
+  function enter(socket, r) {
+    const { id, nick } = socket.data.user;
+    clearTimeout(r.players.get(id)?.timer);
+    r.players.set(id, { id, nick, sid: socket.id, online: true }); // keyed by account: no duplicates
+    socket.join(r.code);
+    passHost(r);
+    update(r);
+  }
+
+  io.on('connection', socket => {
+    const { id } = socket.data.user;
+    const reply = fn => (typeof fn === 'function' ? fn : () => {});
+
+    socket.on('room:create', ack => {
+      ack = reply(ack);
+      if (!allow('create:' + id, 5, 60000)) return ack({ error: 'Slow down and try again shortly.' });
+      const old = find(id); if (old) remove(old, id);
+      let code;
+      do code = String(crypto.randomInt(100000, 1000000)); while (rooms.has(code));
+      const r = { code, hostId: id, players: new Map() };
+      rooms.set(code, r);
+      enter(socket, r);
+      ack({ room: view(r) });
+    });
+
+    socket.on('room:join', (code, ack) => {
+      ack = reply(ack);
+      if (!allow('join:' + id, 10, 60000)) return ack({ error: 'Too many attempts. Wait a minute.' });
+      code = String(code).trim();
+      if (!/^\d{6}$/.test(code)) return ack({ error: 'A room code has 6 digits.' });
+      const r = rooms.get(code);
+      if (!r) return ack({ error: 'Room not found. Check the code.' });
+      if (!r.players.has(id) && r.players.size >= MAX) return ack({ error: 'That room is full.' });
+      const old = find(id); if (old && old !== r) remove(old, id);
+      enter(socket, r);
+      ack({ room: view(r) });
+    });
+
+    socket.on('room:leave', ack => {
+      const r = find(id); if (r) remove(r, id);
+      reply(ack)({});
+    });
+    socket.on('ping:check', ack => reply(ack)());
+
+    socket.on('disconnect', () => {
+      const r = find(id);
+      const p = r?.players.get(id);
+      if (!p || p.sid !== socket.id) return;
+      p.online = false;
+      p.timer = setTimeout(() => remove(r, id), GRACE);
+      passHost(r);
+      update(r);
+    });
+  });
+};
