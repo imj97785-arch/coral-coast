@@ -4,7 +4,7 @@ const db = require('./database');
 db.exec(`CREATE TABLE IF NOT EXISTS inventory(user_id INTEGER, item TEXT, qty INTEGER NOT NULL,
     PRIMARY KEY(user_id, item));
   CREATE TABLE IF NOT EXISTS purchases(user_id INTEGER, item TEXT, price INTEGER, at INTEGER);`);
-const PRICES = { water: 5, burger: 12, energy: 20 };
+const PRICES = { water: 5, burger: 12, energy: 20, medkit: 25, ammo: 15, paint: 50, house: 300 };
 const wallet = id => ({
   money: db.prepare('SELECT money FROM users WHERE id=?').get(id).money,
   inv: Object.fromEntries(db.prepare('SELECT item, qty FROM inventory WHERE user_id=?').all(id).map(r => [r.item, r.qty]))
@@ -113,6 +113,7 @@ module.exports = function attachRooms(io) {
       if (m.r.cars.some(k => k.driver === id)) return ack({ error: 'Siz mashinadasiz' });
       if (!m.p.s || Math.hypot(m.p.s.x - c.x, m.p.s.z - c.z) > 6) return ack({ error: 'Uzoqdasiz' });
       c.driver = id; c.t = Date.now();
+      m.p.lastCar = Number(i);
       sendCars(m.r);
       ack({});
     });
@@ -146,18 +147,27 @@ module.exports = function attachRooms(io) {
       if (!m.p.s || Math.hypot(m.p.s.x, m.p.s.z) > 8) return ack({ error: 'Do‘konga yaqinlashing' });
       if (!allow('buy:' + id, 10, 10000)) return ack({ error: 'Sekinroq' });
       const price = PRICES[item];
+      if (item === 'house' && wallet(id).inv.house) return ack({ error: 'Uyingiz bor' });
       const paid = db.prepare('UPDATE users SET money=money-? WHERE id=? AND money>=?').run(price, id, price);
       if (!paid.changes) return ack({ error: 'Pul yetarli emas' });
-      db.prepare(`INSERT INTO inventory VALUES(?,?,1)
-        ON CONFLICT(user_id,item) DO UPDATE SET qty=qty+1`).run(id, item);
+      db.prepare(`INSERT INTO inventory VALUES(?,?,?)
+        ON CONFLICT(user_id,item) DO UPDATE SET qty=qty+excluded.qty`).run(id, item, item === 'ammo' ? 24 : 1);
       db.prepare('INSERT INTO purchases VALUES(?,?,?,?)').run(id, item, price, Date.now());
       socket.emit('wallet', wallet(id));
       ack({});
     });
     socket.on('item:use', (item, ack) => {
       ack = reply(ack);
+      if (item === 'house' || item === 'ammo') return ack({ error: 'Bu o‘zi ishlaydi' });
+      const m = mine(), car = m?.r.cars[m.p.lastCar];
+      if (item === 'paint' && !car) return ack({ error: 'Avval biror mashinani haydab ko‘ring' });
       const used = db.prepare('UPDATE inventory SET qty=qty-1 WHERE user_id=? AND item=? AND qty>0').run(id, String(item));
       if (!used.changes) return ack({ error: 'Sizda yo‘q' });
+      if (item === 'paint') {
+        const colors = ['#a5121f', '#d99a00', '#14478f', '#178a4c', '#7b2cbf', '#111111'];
+        car.color = colors[(colors.indexOf(car.color) + 1) % colors.length];
+        sendCars(m.r);
+      }
       socket.emit('wallet', wallet(id));
       ack({});
     });
@@ -193,6 +203,23 @@ module.exports = function attachRooms(io) {
         return ack({ error: 'Hali bajarilmadi' });
       job = null;
       pay(50);
+      ack({});
+    });
+    const add = (item, n) => db.prepare(`INSERT INTO inventory VALUES(?,?,?)
+      ON CONFLICT(user_id,item) DO UPDATE SET qty=qty+excluded.qty`).run(id, item, n);
+    socket.on('reload', ack => {
+      ack = reply(ack);
+      const inv = wallet(id).inv, n = Math.min(12 - (inv.clip || 0), inv.ammo || 0);
+      if (n <= 0) return ack({ error: 'O‘q yo‘q. Do‘kondan oling' });
+      add('ammo', -n); add('clip', n);
+      socket.emit('wallet', wallet(id));
+      ack({});
+    });
+    socket.on('shoot', ack => {
+      ack = reply(ack);
+      if (!allow('shoot:' + id, 4, 1000) || !wallet(id).inv.clip) return ack({ error: 'O‘q yo‘q' });
+      add('clip', -1);
+      socket.emit('wallet', wallet(id));
       ack({});
     });
     socket.on('ping:check', ack => reply(ack)());
