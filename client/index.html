@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coral Coast</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Coral Coast</h1><span id="status"></span></header>
+<main>
+  <form id="authForm" class="panel" novalidate>
+    <h2 id="authTitle">Log in</h2>
+    <label>Nickname<input id="nick" maxlength="20" autocomplete="username"></label>
+    <label>Password<input id="password" type="password" maxlength="128" autocomplete="current-password"></label>
+    <label id="confirmRow" hidden>Confirm password<input id="confirm" type="password" maxlength="128" autocomplete="new-password"></label>
+    <label class="check"><input id="show" type="checkbox">Show password</label>
+    <button id="submit">Log in</button>
+    <button id="switch" type="button" class="link">Create account</button>
+  </form>
+
+  <section id="dashboard" class="panel" hidden>
+    <h2 id="who"></h2>
+    <p id="stats"></p>
+    <button id="create">Create room</button>
+    <label>Room code<input id="code" inputmode="numeric" maxlength="6"></label>
+    <button id="join">Join room</button>
+    <button id="logout" class="link">Log out</button>
+  </section>
+
+  <section id="room" class="panel" hidden>
+    <h2>Room code</h2>
+    <p id="roomCode"></p>
+    <div class="row"><button id="copy">Copy code</button><button id="share">Share code</button></div>
+    <p id="count"></p>
+    <ul id="players"></ul>
+    <button id="leave" class="link">Leave room</button>
+  </section>
+  <p id="message" role="alert"></p>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="main.js"></script>
+</body>
+</html>
