@@ -25,6 +25,9 @@ button.on{background:#e98a6b}
 #stars{position:fixed;left:12px;top:80px;color:#ffd23f;font-weight:700;text-shadow:0 1px 4px #000}
 #job{position:fixed;left:50%;bottom:100px}
 #buttons{flex-wrap:wrap;justify-content:flex-end;max-width:240px}
+#bars{position:fixed;left:12px;top:104px;color:#fff}progress{width:70px}
+#dead{position:fixed;inset:0;z-index:7;background:#000b;color:#fff;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;align-content:center}
+#dead h2{width:100%;text-align:center}#dead[hidden]{display:none}#dead button{width:110px}
 </style>
 </head>
 <body>
@@ -35,10 +38,13 @@ button.on{background:#e98a6b}
 </div></div>
 <div id="info"></div><div id="money"></div><button id="shop" hidden>Do‘kon</button>
 <div id="panel" hidden><div id="list"></div><button id="exit">Yopish</button></div>
+<div id="bars">❤ <progress id="hp" max="100"></progress> ⚡ <progress id="sp" max="100"></progress></div>
+<div id="dead" hidden><h2>Hushingizdan ketdingiz</h2><button id="hospital">Kasalxona</button><button id="home">Uy</button></div>
 <div id="stars"></div><button id="job" hidden>Topshiriq</button>
 <div id="stick"><div id="knob"></div></div>
 <div id="buttons">
   <button id="car" hidden>Minish</button>
+  <button id="fire">Otish</button>
   <button id="punch">Urish</button>
   <button id="kick">Tepish</button>
   <button id="crouch">O‘tirish</button>
@@ -383,6 +389,7 @@ socket?.on('cars', list => {
   if (driving !== null && list[driving].driver !== myId) standUp();
   list.forEach((s, i) => {
     cars[i].driver = s.driver;
+    if (s.color) cars[i].g.children[0].material.color.set(s.color);
     cars[i].to = { x: s.x, y: 0, z: s.z, r: s.r };
   });
 });
@@ -607,7 +614,8 @@ function updateWorld(T) {
 }
 
 // Do‘kon va inventar
-const items = { water: ['Suv', 5], burger: ['Burger', 12], energy: ['Energetik (tez yugurish)', 20] };
+const items = { water: ['Suv', 5], burger: ['Burger', 12], energy: ['Energetik (tez yugurish)', 20],
+  medkit: ['Dori qutisi', 25], ammo: ['O‘q (24 dona)', 15], paint: ['Mashina bo‘yog‘i', 50], house: ['Uy (tirilish joyi)', 300] };
 let wallet = null;
 box(8, .1, 6, '#e8d9b5', 0, .14, 0); box(3, 1, .8, '#8b5a2b', 0, .6, -1.8);
 for (const [x, z, w, d] of [[0, -3, 8, .3], [-4, 0, .3, 6], [4, 0, .3, 6]]) {
@@ -623,7 +631,9 @@ function renderShop() {
       const b = document.createElement('button'); b.textContent = text; b.disabled = off;
       b.onclick = () => socket?.emit(event, key, res => {
         $('hint').textContent = res.error || 'Bajarildi';
-        if (!res.error && event === 'item:use' && key === 'energy') boost = Date.now() + 20000;
+        if (res.error || event !== 'item:use') return;
+        if (key === 'energy') boost = Date.now() + 20000;
+        if (key === 'medkit') health = 100;
       });
       row.append(b);
     }
@@ -643,8 +653,8 @@ let goal = null, zoom = 2.5, panX = 0, panZ = 0, drag = null;
 const nearRoad = v => roads.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a);
 const snap = (x, z) => Math.abs(nearRoad(x) - x) < Math.abs(nearRoad(z) - z)
   ? { x: nearRoad(x), z, v: true } : { x, z: nearRoad(z), v: false };
-function route() {
-  const a = snap(hero.position.x, hero.position.z), b = goal;
+function route(from = hero.position, b = goal) {
+  const a = snap(from.x, from.z);
   if (a.v !== b.v) return [a, a.v ? { x: a.x, z: b.z } : { x: b.x, z: a.z }, b];
   const k = a.v ? 'z' : 'x';
   if (a.v ? a.x === b.x : a.z === b.z) return [a, b];
@@ -668,6 +678,9 @@ function drawMap(c, cx, cz, scale, rot) {
   }
   for (const car of cars) dot(car.g.position.x, car.g.position.z, '#ffd27a', 2);
   for (const f of others.values()) dot(f.model.position.x, f.model.position.z, '#3df5ff', 3);
+  const blink = performance.now() % 600 < 300 ? '#ff2d2d' : '#2d6bff';
+  for (const u of [...cops.map(k => k.root), patrol]) if (u.visible) dot(u.position.x, u.position.z, blink, 3.5);
+  if (wallet?.inv.house) { c.fillStyle = '#35e06f'; c.fillRect(-3, -13, 6, 6); }
   c.translate(hero.position.x, hero.position.z);
   c.rotate(-(driving === null ? hero.rotation.y : cars[driving].g.rotation.y));
   c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, 5); c.lineTo(-3.5, -4); c.lineTo(3.5, -4); c.fill();
@@ -710,8 +723,9 @@ function updateExtras() {
 let attack = null, wanted = 0, calm = 0;
 function crime() { wanted = Math.min(5, wanted + 1); calm = 0; }
 function strike(type) {
-  if (driving !== null || attack) return;
-  attack = { type, t: .35 };
+  if (driving !== null || attack || dead || safe()) return;
+  attack = { type, t: .45 };
+  beep(type === 'kick' ? 160 : 220, .1);
   const r = hero.rotation.y, reach = type === 'kick' ? 2.1 : 1.7;
   walkers.some((w, i) => {
     const dx = w.root.position.x - hero.position.x, dz = w.root.position.z - hero.position.z;
@@ -761,9 +775,18 @@ $('job').onclick = () => {
 };
 function updateGame(dt, T) {
   const p = hero.position;
+  body.rotation.set(0, 0, 0);
+  armR.children.at(-1).rotation.x = -.25;
   if (attack) {
-    if (attack.type === 'punch') armR.rotation.x = -1.6; else legR.rotation.x = -1.5;
-    bend(me.limbs);
+    const k = Math.sin(Math.PI * (1 - Math.max(0, attack.t) / .45));
+    if (attack.type === 'punch') {
+      armR.rotation.x = -1.6 * k; armR.children.at(-1).rotation.x = -1.8 * (1 - k);
+      armL.rotation.x = -.8 * k; body.rotation.y = -.6 * k; body.rotation.x = .15 * k;
+    } else {
+      bend(me.limbs);
+      legR.rotation.x = -1.7 * k; legR.children.at(-1).rotation.x = 1.5 * (1 - k);
+      armL.rotation.x = -k; armR.rotation.x = k; body.rotation.x = -.35 * k;
+    }
     if ((attack.t -= dt) <= 0) attack = null;
   }
   $('punch').hidden = $('kick').hidden = driving !== null;
@@ -785,9 +808,7 @@ function updateGame(dt, T) {
     c.root.rotation.y = Math.atan2(dx, dz);
     const sw = Math.sin(T * 12) * .8;
     [sw, -sw, -sw, sw].forEach((v, n) => { c.limbs[n].rotation.x = v; }); bend(c.limbs);
-    if (d < 1.3 && driving === null) {
-      wanted = 0; p.set(0, 0, 6); $('hint').textContent = 'Politsiya sizni ushladi';
-    }
+    if (d < 1.3 && driving === null && !safe()) health -= 20 * dt;
   });
   balloons.forEach((b, i) => {
     b.g.visible = Date.now() > b.back;
@@ -816,6 +837,71 @@ function updateGame(dt, T) {
   $('stars').textContent = '★'.repeat(wanted) + (job ? ` Yetkazing: ${Math.ceil((job.end - Date.now()) / 1000)} s` : '');
 }
 
+let health = 100, stamina = 100, dead = false, hurtAt = 0;
+const safe = () => Math.hypot(hero.position.x, hero.position.z) < 6 ||
+  Math.hypot(hero.position.x, hero.position.z + 10) < 5;
+box(5, 3, 4, '#e7d3a8', 0, 1.5, -10); box(5.6, .5, 4.6, '#8c3b2e', 0, 3.2, -10);
+box(1.2, 2, .1, '#4a2c1c', 0, 1, -7.95); solids.push({ x: 0, z: -10, w: 5, d: 4, h: 3 });
+const patrol = carModel('#f2f4f8'); patrol.visible = false;
+const siren = lamp(); box(1, .2, .4, siren, 0, 1.85, -.3, patrol);
+let sirenAt = 0;
+function updatePatrol(dt) {
+  const on = wanted >= 2;
+  if (on && !patrol.visible) patrol.position.set(nearRoad(hero.position.x), 0, hero.position.z > 0 ? -120 : 120);
+  patrol.visible = on;
+  if (!on) return;
+  const c = performance.now() % 500 < 250 ? '#ff2020' : '#2050ff';
+  siren.color.set(c); siren.emissive.set(c);
+  if (performance.now() > sirenAt) { sirenAt = performance.now() + 500; beep(c === '#ff2020' ? 700 : 950, .4, .05); }
+  const path = route(patrol.position, snap(hero.position.x, hero.position.z));
+  const to = path.slice(1).find(q => Math.hypot(q.x - patrol.position.x, q.z - patrol.position.z) > 1);
+  if (!to) return;
+  const dx = to.x - patrol.position.x, dz = to.z - patrol.position.z, d = Math.hypot(dx, dz);
+  const step = Math.min(d, 13 * dt);
+  patrol.position.x += dx / d * step; patrol.position.z += dz / d * step;
+  patrol.rotation.y = Math.atan2(dx, dz);
+}
+function shoot() {
+  if (!socket || driving !== null || dead || safe()) return;
+  if (!wallet?.inv.clip) return socket.emit('reload', res => { if (res.error) $('hint').textContent = res.error; });
+  socket.emit('shoot', res => {
+    if (res.error) return;
+    beep(900, .08, .2);
+    const r = hero.rotation.y, p = hero.position;
+    const hit = walkers.map((w, i) => {
+      const dx = w.root.position.x - p.x, dz = w.root.position.z - p.z;
+      return { w, i, dx, dz, along: dx * Math.sin(r) + dz * Math.cos(r), side: Math.abs(dx * Math.cos(r) - dz * Math.sin(r)) };
+    }).filter(t => !t.w.down && t.along > 0 && t.along < 25 && t.side < 1).sort((a, b) => a.along - b.along)[0];
+    const len = hit ? hit.along : 25;
+    const beam = box(.06, .06, len, '#ffe36b', p.x + Math.sin(r) * len / 2, p.y + 1.5, p.z + Math.cos(r) * len / 2);
+    beam.rotation.y = r; setTimeout(() => scene.remove(beam), 80);
+    if (!hit) return;
+    const next = { b: Math.floor(Math.random() * 25), start: Math.random() * 112 };
+    fall(hit.i, next, Math.sin(r), Math.cos(r)); crime(); socket.emit('hit', hit.i, next);
+  });
+}
+$('fire').onpointerdown = shoot;
+function respawn(x, z) {
+  health = stamina = 100; wanted = 0; dead = false; hero.position.set(x, 0, z); $('dead').hidden = true;
+}
+$('hospital').onclick = () => respawn(27, 27);
+$('home').onclick = () => respawn(0, -6.5);
+function updateStatus(dt) {
+  const moving = stickId !== null || keys.KeyW;
+  stamina = THREE.MathUtils.clamp(stamina + ((running && moving && driving === null) ? -12 : 9) * dt, 0, 100);
+  const now = performance.now();
+  if (driving === null && now > hurtAt && traffic.some(t => t.position.distanceTo(hero.position) < 2)) {
+    health -= 25; hurtAt = now + 1500;
+  }
+  if (health <= 0 && !dead) {
+    dead = true; $('dead').hidden = false; $('home').hidden = !wallet?.inv.house;
+  }
+  if (dead) body.rotation.x = -Math.PI / 2;
+  $('hp').value = health; $('sp').value = stamina;
+  $('fire').hidden = driving !== null;
+  $('fire').textContent = `Otish ${wallet?.inv.clip || 0}/${wallet?.inv.ammo || 0}`;
+}
+
 const clock = new THREE.Clock(), target = new THREE.Vector3();
 $('hint').textContent = 'Chapda yurish, o‘ngda kamerani aylantirish';
 
@@ -824,8 +910,8 @@ renderer.setAnimationLoop(() => {
   const ix = jx + (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   const iy = jy + (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0);
   const amount = Math.min(1, Math.hypot(ix, iy));
-  const fast = running || keys.ShiftLeft;
-  if (driving === null && amount > 0.1) {
+  const fast = (running || keys.ShiftLeft) && stamina > 1;
+  if (!dead && driving === null && amount > 0.1) {
     const dx = Math.cos(yaw) * ix + Math.sin(yaw) * iy;
     const dz = -Math.sin(yaw) * ix + Math.cos(yaw) * iy;
     const speed = (crouching ? 2.5 : fast ? 10 : 5) * (Date.now() < boost ? 1.3 : 1) * amount / Math.hypot(dx, dz);
@@ -856,6 +942,8 @@ renderer.setAnimationLoop(() => {
   updateCars(dt, ix, iy);
   updateExtras();
   updateGame(dt, (Date.now() + skew) / 1000);
+  updatePatrol(dt);
+  updateStatus(dt);
   sendTime += dt;
   if (socket?.connected && sendTime >= 0.1) {
     sendTime = 0;
